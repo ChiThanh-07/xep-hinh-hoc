@@ -14,9 +14,9 @@
 - `scripts/` — build and helper scripts
 - `scripts/build.ps1` — configure + build Release (Ninja, CLion MinGW) into `build/`
 - `CMakeLists.txt` — targets `nest`, `nest_tests`, static lib `clipper2`; binaries + `libwinpthread-1.dll` to `build/`
-- `solver/src/main.cpp` — CLI entry: parse args, read input, write empty layout, print summary
+- `solver/src/main.cpp` — CLI entry: phase 1 portfolio → validated publish → phase 2 `opt::improve` (strict validate before each write), watchdog, summary line
 - `solver/src/geom/` — vec, polygon ops (area, centroid, distance, point-in-polygon), safe miter offset + outward simplification (`offset`), inscribed poles
-- `solver/src/collide/` — placed `Shape`, `collide()` (AABB → poles → filtered edges → containment), overlap proxy, uniform `Grid` (not thread-safe)
+- `solver/src/collide/` — placed `Shape`, `collide()` (AABB → poles → filtered edges → containment), pole-based `overlapProxy` (phase-2 hot loop), uniform `Grid` (not thread-safe)
 - `solver/src/validate/` — strict validator (gap ≥ 1.0001 on original shapes, rigid-fit self-check, bounds, sets) + `dropViolatingSets`
 - `solver/src/io/problem` — input model: per-type orig/col/nfp shapes, angle policies, A_set, ub, ub_gap
 - `solver/src/io/layout` — write output JSON (%.12f) and parse it back for `--validate`
@@ -24,7 +24,9 @@
 - `solver/src/place/nfp` — `Kinds` (type × angle), NFP via staged Minkowski union, thread-safe lazy `NfpCache`
 - `solver/src/place/blf` — `Layout`, NFP bottom-left-fill with incremental strip regions, `assignSets`
 - `solver/src/place/portfolio` — 16 variants, per-variant N-search, `runPortfolio` (keeps strip layouts for phase 2)
-- `solver/src/opt/README.md` — placeholder (task 7)
+- `solver/src/opt/state` — phase-2 `State` (pieces in a strip, overlap weights), `Params` + `setParam` (`--param k=v`), deterministic `Rng`
+- `solver/src/opt/gls` — `searchPosition` (sampling + coordinate descent), `separate` (guided local search until overlap-free)
+- `solver/src/opt/explore` — strip-shrink explorers, `improve` (multi-thread workers, sharing, stall), publishes N via callback
 - `solver/tests/test_main.cpp` — C++ unit tests (`nest_tests`), grouped by module
 - `tools/tests/layout_gen.py`, `tools/tests/test_cpp_validator.py` — random layouts; C++ validator vs checker.py agreement
 - `solver/third_party/Clipper2/` — Clipper2 1.5.4 include/src + LICENSE

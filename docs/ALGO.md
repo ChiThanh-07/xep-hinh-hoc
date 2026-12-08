@@ -540,3 +540,120 @@ task 5's CSV.
    where n is stuck, at a small risk of missing a late +1.
 3. **Threads on the judge machine.** The default `--threads` = hardware threads (cap 16). If the
    judge measures CPU time rather than wall time, `--threads 1` may rank better on ties.
+
+## 13. Task 7 results and tuning log
+
+### 13.1 Implementation (solver/src/opt)
+
+* `state` — `State`: items (rotated local + world `colShape`, rotated `orig` box), uniform grid
+  (`cell = max(40, 0.5·median diam)` over [0, 3L] × [0, W]), colliding pairs with their overlap
+  proxy kept incrementally (per-item partner lists), symmetric GLS weight lists plus a dense weight
+  array primed for the item being moved, IFP clamping, pose snapshots/restore. `Params` holds every
+  §5 knob plus the tuning extensions below; `--param name=value` sets any of them from the CLI.
+* `gls` — `Searcher::searchPosition` (§5.4: diverse + focused samples, top-3 distinct poses,
+  adaptive coordinate descent, optional ±θ steps with `--free-rot`; evaluations abandon at the
+  current upper bound) and `Searcher::separate` (§5.5, GLS weights as sparrow Alg. 8).
+* `explore` — `explore()` (§5.6 strip shrink for one N) and `improve()` (§5.7 workers, shared
+  `solvedN`, publish under a mutex through main's strict validator, `--stall`, per-worker
+  `--iters` budget).
+* `main.cpp` — phase 2 runs after phase 1 unless `--phase1-only`; a phase-2 layout replaces the
+  file only when `validate::check` passes without repair and N beats the file. Extra summary keys:
+  `n1 p2_evals_per_s t_first_gain p2_iters p2_time p2_stalled next0 stallS stallS_n` (S = 10, 15,
+  20: when a stall rule of S s would have stopped the run, and the n it would have kept).
+* Change outside opt/: `collide::overlapProxy` uses `sqrt(dx²+dy²)` instead of `std::hypot`. The
+  proxy is ~100 pole pairs per colliding pair and dominated evaluations: 177 k → 402 k
+  evaluations/s per worker on set_000376 (4 threads). No result of `collide()` changes.
+
+### 13.2 Tuning log
+
+Fixed sample: `python tools/bench.py --sample 50 --sample-seed 11 --jobs 4 -- --threads 4 --time 20`
+(phase-1 baseline on it, same flags with `--phase1-only`: mean n 18.380, n/ub_gap 0.8000).
+"gained" = files with n above phase 1; "excess" = mean of (best length reached for the first
+unsolved N) / L − 1 over the 50 files, a continuous measure of how far the next set still is
+(lower is better). No run lost a set or produced an invalid file.
+
+| run | change (cumulative unless noted) | mean n | gained | +2 | excess | t_first_gain median | evals/s/worker |
+|---|---|---|---|---|---|---|---|
+| T0 | phase 1 only | 18.380 | — | — | — | — | — |
+| T1 | §5 as written (defaults of the §9 `Params`) | 18.700 | 14 | 2 | 3.91 % | 3.8 s | 202 k |
+| T2 | T1 + `shrinkMode=1` (sparrow-style: shift items right of a random x instead of clamping at the end) | 18.700 | 15 | 1 | 4.20 % | 7.1 s | 213 k |
+| T3 | T1 + `failMode=1` (on failure keep the best infeasible state at the same length, disrupt, retry; ≤ 4 retries) | 18.720 | 15 | 2 | 4.03 % | 4.1 s | 203 k |
+| T4 | T3 + `impFrac=0.01`, `nMaxExplore=nMaxFinal=50` | 18.740 | 16 | 2 | 3.85 % | 3.7 s | 219 k |
+| T5 | T4 + `shareTol=0.001` (share mode) | 18.760 | 17 | 1 | 3.61 % | 4.4 s | 219 k |
+| T6 | T5 + `--free-rot 1` | 18.720 | 16 | 1 | 3.80 % | 3.5 s | 186 k |
+| T7 | T5 + cheaper moves (`nDiv=nFoc=16`, `nRefine=2`, `cdMaxEval=40`) | 18.740 | 16 | 2 | 3.86 % | 4.5 s | 204 k |
+| T8 | T5 with `shareTol=0.0001` (follow the leader almost at once) | 18.700 | 15 | 1 | 3.45 % | 4.3 s | 205 k |
+| T9 | T5 + `appendBack=600` (BLF appends the next set from len(F) − 600 mm, so it fills the ragged end) | 18.700 | 15 | 1 | 3.34 % | 3.6 s | 198 k |
+| T5b | T5 repeated (same flags; threads make runs non-deterministic) | 18.760 | 17 | 2 | 3.76 % | 4.6 s | 218 k |
+
+Reading the table:
+
+* Noise. 14 files gain in every run; 5 marginal files (042, 405, 520, 630, 799) flip between runs,
+  so differences of ±3 in total sets (±0.06 mean n) and ±0.15 pp in excess are within noise.
+  T1–T9 all sit between +16 and +19 sets; no single change is a clear win on its own.
+* What decides a gain is how short phase 1's strip for n0 + 1 already is: files whose first
+  strip of N = n0 + 1 is < 3 % over L gain in 14–16 of 20; files at 3–5 % (19 of 50) gain in
+  0–1 of 19; compression from the first feasible strip plateaus at ~2–2.5 % in 20 s.
+* Defaults chosen (now the `Params` defaults): T5 = `failMode=1 impFrac=0.01 nMaxExplore=50
+  nMaxFinal=50 shareTol=0.001`, the only configuration that reached +19 twice. T9's lower excess
+  did not turn into sets, so `appendBack` stays off.
+* ALGO §8 fallbacks tried: smaller sample counts (T7) and free rotation (T6, also 15 % fewer
+  evaluations/s) do not help; window mode is not needed because separate() only moves colliding
+  items and every query is local (grid), so evaluation cost does not grow with the item count.
+* Share mode (`shareTol > 0`): every published improvement of the best feasible length for the
+  current N is stored; a worker whose own best length is more than `shareTol` above it is
+  pre-empted out of separate() at the next GLS iteration and continues from the shared layout
+  (with its own RNG stream). With one worker it never fires, so `--threads 1` stays reproducible.
+* Speed: `State::eval` 430–460 k evaluations/s single-threaded (unit-test micro benchmark on
+  set_000376); 360–450 k/s per worker with 1 thread on a whole run; ~200–220 k/s per worker with
+  16 workers on 8 physical cores (SMT and 4 concurrent bench jobs).
+
+### 13.3 Stall rule (`--stall S`)
+
+Measured on the tuning sample at the production budget, final defaults, no stall:
+`bench.py --sample 50 --sample-seed 11 --jobs 4 -- --threads 4 --time 60` (run `stall60`): mean n
+18.380 → 18.900 (+26 sets), 22/50 files gained (44 %, 3 of them ≥ +2), none lost, all valid,
+max wall 57.7 s. The solver logs, for S = 10/15/20 s, when a stall rule would have fired and the
+n it would have kept (`stallS`, `stallS_n`), so one run measures all three rules:
+
+| rule | fires on | sets lost | files losing a set | mean time saved on firing files |
+|---|---|---|---|---|
+| `--stall 10` | 50 / 50 | 7 | 405, 573, 609, 665, 669, 799, 875 | 38.0 s |
+| `--stall 15` | 50 / 50 | 6 | 573, 609, 665, 669, 799, 875 | 31.5 s |
+| `--stall 20` | 48 / 50 | 1 | 799 (its N=34 came at 34.3 s after a 30 s plateau) | 22.9 s |
+
+Late gains are common: 8 of the 22 first gains came after 20 s (24.9–34.3 s), each after a
+plateau longer than 10 s. Every rule loses sets, so by §11.2 the default stays **off**
+(`--stall 0`). `--stall S` works when given (checked: set_000987, `--stall 5 --time 30` stops
+phase 2 at 10.4 s with `stopped by --stall`). If the judge breaks ties on run time, `--stall 20`
+is the cheapest rule (−1 set in 50 files, ~23 s saved per file).
+
+### 13.4 Reproducibility
+
+`nest.exe set_000119.json out.json --threads 1 --iters 400 --seed 7` and
+`nest.exe set_000987.json out.json --threads 1 --iters 3000 --seed 3` (the latter publishes
+N = 9 > n0 = 8), each run twice with the final defaults: byte-identical outputs (`cmp`); the
+second layout passes `tools/checker.py`. The `opt_explore` test group also runs `improve()` twice
+with one worker and an iteration budget and requires identical results.
+
+### 13.5 Definition-of-done run
+
+`bench.py --sample 100 --sample-seed 3 --jobs 1 --label p2final` (default flags: 60 s, 16
+threads, final defaults, no stall) against `p1base` (same sample, `--phase1-only`):
+
+| | phase 1 (`p1base`) | phase 1 + 2 (`p2final`) |
+|---|---|---|
+| valid | 100 % | 100 % |
+| mean n | 17.510 | **18.060** (+55 sets) |
+| mean n/ub_gap | 0.8022 | 0.8301 |
+| n/ub_gap min / q1 / median / q3 / max | 0.700 / 0.773 / 0.806 / 0.827 / 0.885 | 0.750 / 0.812 / 0.833 / 0.848 / 0.895 |
+| files with n/ub_gap < 0.80 / 0.80–0.85 / ≥ 0.85 | 37 / 54 / 9 | 9 / 67 / 24 |
+| files gaining ≥ 1 set | — | 51 (47 × +1, 4 × +2), none lost |
+| wall time max / mean (bench-measured) | 2.69 s | 58.23 s / 57.55 s |
+
+Phase 2: 206 k evaluations/s per worker (16 workers on 8 cores; ~3.3 M/s per run); time to first
+gain median 4.2 s, mean 7.9 s, max 35.9 s. Gains by phase-1 excess of the first strip for
+n0 + 1: < 1 %: 14/15, 1–2 %: 10/18, 2–3 %: 14/16, 3–5 %: 9/24, 5–10 %: 4/22, > 10 %: 0/5. For
+the unsolved N = n + 1 the best strip is still 4.0 % (median 3.5 %) over L at the end. No file
+reaches ub_gap. Stall what-if on this run (the §11.2 sample): `--stall 10` −6 sets, `15` −5,
+`20` −2 (562, 875), confirming the default off.

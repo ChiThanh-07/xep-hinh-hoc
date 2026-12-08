@@ -32,7 +32,8 @@ target_include_directories(nlohmann_json SYSTEM INTERFACE ${TP}/nlohmann_json)
 set(STATIC_RT -static-libstdc++ -static-libgcc)
 get_filename_component(MINGW_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
 
-# Geometry core, collision, validator, problem I/O (task 4), NFP-BLF phase 1 (task 5);
+# Geometry core, collision, validator, problem I/O (task 4), NFP-BLF phase 1 (task 5),
+# strip-shrink + GLS phase 2 (task 7);
 # linked by nest and nest_tests.
 add_library(nestcore STATIC
   solver/src/geom/polygon.cpp
@@ -45,7 +46,10 @@ add_library(nestcore STATIC
   solver/src/validate/validate.cpp
   solver/src/place/nfp.cpp
   solver/src/place/blf.cpp
-  solver/src/place/portfolio.cpp)
+  solver/src/place/portfolio.cpp
+  solver/src/opt/state.cpp
+  solver/src/opt/gls.cpp
+  solver/src/opt/explore.cpp)
 target_include_directories(nestcore PUBLIC solver/src)
 target_compile_definitions(nestcore PUBLIC _USE_MATH_DEFINES)
 target_compile_options(nestcore PRIVATE -Wall -Wextra)

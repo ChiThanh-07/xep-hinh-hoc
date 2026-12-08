@@ -20,6 +20,9 @@
 #include "geom/polygon.hpp"
 #include "io/layout.hpp"
 #include "io/problem.hpp"
+#include "opt/explore.hpp"
+#include "opt/gls.hpp"
+#include "opt/state.hpp"
 #include "place/blf.hpp"
 #include "place/nfp.hpp"
 #include "place/portfolio.hpp"
@@ -959,6 +962,282 @@ void testBlf() {
                 st.placements, 1e6 * st.seconds / std::max(1LL, st.placements), vr.n, vr.runs, a.n, a.bestVariant);
 }
 
+
+// ---------------------------------------------------------------- phase 2 (task 7)
+
+// Brute-force colliding pairs of a state, for checking the incremental bookkeeping.
+long long brutePairs(const opt::State& s, double* z) {
+    long long n = 0;
+    double sum = 0;
+    for (int i = 0; i < s.size(); ++i)
+        for (int j = i + 1; j < s.size(); ++j)
+            if (collide::collide(s.item(i).world, s.item(j).world)) {
+                ++n;
+                sum += collide::overlapProxy(s.item(i).world, s.item(j).world);
+            }
+    if (z) *z = sum;
+    return n;
+}
+
+bool insideContainer(const opt::State& s) {
+    for (int i = 0; i < s.size(); ++i) {
+        const auto& it = s.item(i);
+        const AABB& b = it.rs.obox;
+        if (it.p.x + b.x0 < 0 || it.p.y + b.y0 < 0 || it.p.x + b.x1 > s.Lc() || it.p.y + b.y1 > s.problem().W) return false;
+    }
+    return true;
+}
+
+const char* kTwoSquares =
+    R"({"L":100,"W":50,"pieces":[{"id":"a","quantity":2,"vertices":[[0,0],[40,0],[40,40],[0,40]]}]})";
+
+void testOptState() {
+    const io::Problem pr = io::parseProblem(kTwoSquares);
+    opt::State s(pr, 0);
+    CHECK(s.angles(0).size() == 4);
+    // two overlapping squares
+    s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {21, 25}, 0}}, 100.0);
+    CHECK(s.pairCount() == 1);
+    CHECK(s.colliding(0) && s.colliding(1));
+    double z;
+    CHECK(brutePairs(s, &z) == 1);
+    CHECK_NEAR(s.overlap(), z, 1e-9 * z);
+    CHECK(s.overlap() > 0);
+    // eval of the current pose with unit weights equals the pair proxy
+    s.beginMove(0);
+    CHECK_NEAR(s.eval(0, s.item(0).rs, s.item(0).p, 1e300), z, 1e-9 * z);
+    // a free pose evaluates to 0
+    CHECK(s.eval(0, s.item(0).rs, {78, 25}, 1e300) == 0.0);
+    s.endMove(0);
+    s.move(0, s.item(0).rs, {78, 25});
+    CHECK(s.pairCount() == 0 && !s.colliding(0) && !s.colliding(1));
+    CHECK_NEAR(s.usedLength(), 98.0, 1e-9);
+    // IFP clamping when the container shrinks
+    s.setLc(90.0);
+    CHECK(insideContainer(s));
+    CHECK_NEAR(s.item(0).p.x, 70.0, 1e-6);
+    // GLS weights: grow on colliding pairs, decay to 1 and vanish otherwise
+    s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {50, 25}, 0}}, 100.0);
+    s.updateWeights(1.2, 2.0, 0.95);
+    CHECK_NEAR(s.weight(0, 1), 2.0, 1e-12);   // o / e_max = 1 -> factor mU
+    CHECK(s.weight(1, 0) == s.weight(0, 1));
+    s.move(1, s.item(1).rs, {75, 25});
+    for (int k = 0; k < 20; ++k) s.updateWeights(1.2, 2.0, 0.95);
+    CHECK(s.weight(0, 1) == 1.0);
+    // restore() returns to stored poses; rotations keep the bookkeeping exact
+    std::vector<opt::Pose> ps;
+    s.poses(ps);
+    s.move(0, s.angles(0)[1], {60, 20});
+    s.restore(ps);
+    CHECK(s.item(0).p == ps[0].p && s.item(0).rs.theta == ps[0].theta);
+    CHECK(s.pairCount() == brutePairs(s, nullptr));
+    // random moves on a real file: incremental pairs == brute force, overlap sums agree
+    if (haveData()) {
+        const io::Problem p2 = loadTrain(376);
+        const place::Kinds kinds(p2);
+        place::NfpCache cache(kinds);
+        const auto lay = place::blf(p2, cache, 3, place::variantConfig(0, 1));
+        CHECK(lay.has_value());
+        if (!lay) return;
+        opt::State t(p2, 0);
+        t.load(lay->items, 3 * p2.L);
+        CHECK(t.pairCount() == 0);   // a BLF layout loads collision-free
+        CHECK_NEAR(t.usedLength(), lay->length, 1e-9);
+        opt::Rng rng(5);
+        for (int k = 0; k < 300; ++k) {
+            const int i = rng.below(t.size());
+            const auto& R = t.angles(t.item(i).rs.type);
+            const opt::RotShape& rs = R[rng.below(static_cast<int>(R.size()))];
+            const Vec2 q = t.clampIfp(rs, {t.item(i).p.x + rng.uni(-60, 60), t.item(i).p.y + rng.uni(-60, 60)});
+            t.move(i, rs, q);
+        }
+        double zb;
+        CHECK(t.pairCount() == brutePairs(t, &zb));
+        CHECK(t.pairCount() > 0);
+        CHECK_NEAR(t.overlap(), zb, 1e-9 * zb);
+        CHECK(insideContainer(t));
+        // placements round trip through load
+        opt::State u(p2, 0);
+        u.load(t.placements(), t.Lc());
+        CHECK(u.pairCount() == t.pairCount());
+        // evaluation speed (single thread): random nearby poses, no upper bound
+        const auto te = std::chrono::steady_clock::now();
+        const long long e0 = t.evals;
+        double acc = 0;
+        for (int k = 0; k < 200000; ++k) {
+            const int i = rng.below(t.size());
+            t.beginMove(i);
+            const Vec2 q = t.clampIfp(t.item(i).rs, {t.item(i).p.x + rng.uni(-40, 40), t.item(i).p.y + rng.uni(-40, 40)});
+            acc += t.eval(i, t.item(i).rs, q, 1e300);
+            t.endMove(i);
+        }
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - te).count();
+        CHECK(t.evals - e0 == 200000 && acc > 0);
+        std::printf("    State::eval on set_000376 (3 sets, %d items): %.0f evals/s (single thread, no bound)\n", t.size(),
+                    200000 / sec);
+    }
+}
+
+void testOptSeparate() {
+    const io::Problem pr = io::parseProblem(kTwoSquares);
+    opt::Params P;
+    // feasible: two overlapping squares in a 100 x 50 container get separated
+    {
+        opt::State s(pr, 0);
+        s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {50, 25}, 0}}, 100.0);
+        opt::Rng rng(1);
+        opt::Searcher srch(s, P, rng);
+        opt::Control ctl;
+        opt::SepStats st;
+        CHECK(srch.separate(P.nMaxExplore, ctl, &st) == opt::SepResult::Feasible);
+        CHECK(s.pairCount() == 0 && brutePairs(s, nullptr) == 0);
+        CHECK(insideContainer(s));
+        CHECK(st.calls == 1 && st.feasible == 1);
+        // the strict validator agrees (colShapes apart => originals >= 1.002 mm apart)
+        std::vector<validate::Placement> pl = s.placements();
+        pl[0].setId = 1;
+        pl[1].setId = 1;
+        io::Problem box = pr;
+        box.L = s.Lc();
+        CHECK(validate::check(box, pl).ok);
+    }
+    // infeasible: 41 mm wide colShapes cannot be apart in a 60 x 50 container
+    {
+        opt::State s(pr, 0);
+        s.load({{0, 0.0, {25, 25}, 0}, {0, 0.0, {35, 25}, 0}}, 60.0);
+        opt::Rng rng(2);
+        opt::Params Q = P;
+        Q.nMaxExplore = 20;
+        opt::Searcher srch(s, Q, rng);
+        opt::Control ctl;
+        opt::SepStats st;
+        const double z0 = s.overlap();
+        CHECK(srch.separate(Q.nMaxExplore, ctl, &st) == opt::SepResult::Infeasible);
+        CHECK(s.pairCount() == 1);
+        CHECK(insideContainer(s));
+        CHECK(s.overlap() <= z0);                // the best state is kept, never worse than the start
+        CHECK(st.iters >= Q.kMax * Q.nMaxExplore);
+        // searchPosition never increases the item's weighted overlap
+        for (int k = 0; k < 20; ++k) {
+            s.beginMove(0);
+            const double before = s.eval(0, s.item(0).rs, s.item(0).p, 1e300);
+            s.endMove(0);
+            srch.searchPosition(0);
+            s.beginMove(0);
+            const double after = s.eval(0, s.item(0).rs, s.item(0).p, 1e300);
+            s.endMove(0);
+            CHECK(after <= before);
+        }
+    }
+    // a stop request ends separate() with the best state
+    {
+        opt::State s(pr, 0);
+        s.load({{0, 0.0, {25, 25}, 0}, {0, 0.0, {35, 25}, 0}}, 60.0);
+        opt::Rng rng(3);
+        opt::Searcher srch(s, P, rng);
+        long long budget = 5;
+        opt::Control ctl;
+        ctl.iters = &budget;
+        opt::SepStats st;
+        CHECK(srch.separate(P.nMaxExplore, ctl, &st) == opt::SepResult::Stopped);
+        CHECK(st.iters == 5 && budget == 0);
+        opt::Control past;
+        past.dl = place::Deadline::in(-1.0);
+        CHECK(srch.separate(P.nMaxExplore, past, nullptr) == opt::SepResult::Stopped);
+    }
+    // free rotation: still separates, angles leave the table
+    {
+        opt::State s(pr, 0);
+        s.load({{0, 0.0, {30, 25}, 0}, {0, 0.0, {50, 25}, 0}}, 100.0);
+        opt::Rng rng(4);
+        opt::Params F = P;
+        F.freeRot = true;
+        opt::Searcher srch(s, F, rng);
+        opt::Control ctl;
+        CHECK(srch.separate(F.nMaxExplore, ctl, nullptr) == opt::SepResult::Feasible);
+        CHECK(brutePairs(s, nullptr) == 0 && insideContainer(s));
+    }
+}
+
+void testOptExplore() {
+    if (!haveData()) { std::printf("    (training data absent: skipped)\n"); return; }
+    const io::Problem pr = loadTrain(119);
+    const place::Kinds kinds(pr);
+    place::NfpCache cache(kinds);
+    const place::PortfolioResult p1 = place::runPortfolio(pr, cache, 1, 1, place::Deadline::never(), 2);
+    CHECK(p1.n >= 1);
+    // explore from the phase-1 strip of n+1 sets (or the incumbent + 1 set), fixed iteration budget
+    std::vector<validate::Placement> start;
+    for (const auto& v : p1.variants)
+        if (start.empty() && v.res.strips.count(p1.n + 1)) start = v.res.strips.at(p1.n + 1).items;
+    CHECK(!start.empty());
+    if (start.empty()) return;
+    auto runOnce = [&](uint64_t seed, long long iters, opt::ExploreStats* st) {
+        opt::State s(pr, 0);
+        opt::Rng rng(seed);
+        opt::Params P;
+        long long left = iters;
+        opt::Control ctl;
+        ctl.iters = &left;
+        std::vector<double> lens;
+        opt::ExploreHooks hooks;
+        hooks.onFeasible = [&](const opt::State&, double l) { lens.push_back(l); };
+        auto lay = opt::explore(s, start, P, rng, ctl, hooks, st);
+        // feasible lengths only shrink
+        for (size_t k = 1; k < lens.size(); ++k) CHECK(lens[k] < lens[k - 1] + 1e-9);
+        if (lay) {
+            CHECK(place::usedLength(pr, *lay) <= pr.L);
+            place::assignSets(pr, *lay);
+            const validate::Report rep = validate::check(pr, *lay);
+            CHECK(rep.ok && rep.sets == p1.n + 1);
+        }
+        return std::make_pair(lay, lens);
+    };
+    opt::ExploreStats st;
+    const auto a = runOnce(9, 60, &st);
+    const auto b = runOnce(9, 60, nullptr);
+    CHECK(a.second == b.second);                       // same seed and budget: same trajectory
+    CHECK(a.first.has_value() == b.first.has_value());
+    if (a.first && b.first) {
+        bool same = a.first->size() == b.first->size();
+        for (size_t i = 0; same && i < a.first->size(); ++i)
+            same = (*a.first)[i].p == (*b.first)[i].p && (*a.first)[i].theta == (*b.first)[i].theta;
+        CHECK(same);
+    }
+    CHECK(st.sep.iters >= 1);
+    // improve(): one worker, iteration budget, reproducible, never below phase 1, every publish validated
+    auto runImprove = [&](std::vector<std::vector<validate::Placement>>* pubs) {
+        opt::ImproveConfig ic;
+        ic.threads = 1;
+        ic.seed = 3;
+        ic.iters = 150;
+        ic.verbose = false;
+        return opt::improve(pr, cache, p1, ic, [&](const std::vector<validate::Placement>& items, int N) {
+            std::vector<validate::Placement> v = items;
+            place::assignSets(pr, v);
+            const validate::Report rep = validate::check(pr, v);
+            CHECK(rep.ok && rep.sets == N);
+            pubs->push_back(v);
+            return rep.ok;
+        });
+    };
+    std::vector<std::vector<validate::Placement>> pa, pb;
+    const auto ra = runImprove(&pa);
+    const auto rb = runImprove(&pb);
+    CHECK(ra.n >= p1.n && ra.n == rb.n);
+    CHECK(ra.iters == rb.iters && ra.evals == rb.evals);
+    CHECK(pa.size() == pb.size());
+    for (size_t k = 0; k < pa.size() && k < pb.size(); ++k) {
+        bool same = pa[k].size() == pb[k].size();
+        for (size_t i = 0; same && i < pa[k].size(); ++i) same = pa[k][i].p == pb[k][i].p && pa[k][i].theta == pb[k][i].theta;
+        CHECK(same);
+    }
+    std::printf("    explore set_000119 N=%d from %.1f: %zu feasible lengths, last %.1f, %lld GLS iters; "
+                "improve(1 worker, 150 iters) n=%d (phase 1 %d), %lld evals\n",
+                p1.n + 1, a.second.empty() ? 0.0 : a.second.front(), a.second.size(),
+                a.second.empty() ? 0.0 : a.second.back(), st.sep.iters, ra.n, p1.n, ra.evals);
+}
+
 }  // namespace
 
 int main() {
@@ -979,6 +1258,9 @@ int main() {
     runGroup("validator_timing", testValidatorTiming);
     runGroup("nfp", testNfp);
     runGroup("blf", testBlf);
+    runGroup("opt_state", testOptState);
+    runGroup("opt_separate", testOptSeparate);
+    runGroup("opt_explore", testOptExplore);
     long pass = 0, fail = 0;
     for (const Group& g : groups) { pass += g.pass; fail += g.fail; }
     std::printf("nest_tests: %ld checks passed, %ld failed\n", pass, fail);

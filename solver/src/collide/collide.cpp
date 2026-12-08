@@ -82,7 +82,9 @@ double overlapProxy(const Shape& A, const Shape& B) {
     double alpha = 0.0;
     for (const geom::Circle& a : A.poles)
         for (const geom::Circle& b : B.poles) {
-            const double delta = a.r + b.r - geom::norm(a.c - b.c);
+            // sqrt instead of std::hypot (geom::norm): ~10x cheaper, and the coordinates are far
+            // from overflow; this loop dominates phase-2 evaluations.
+            const double delta = a.r + b.r - std::sqrt(geom::norm2(a.c - b.c));
             const double dp = (delta >= eps) ? delta : eps * eps / (-delta + 2.0 * eps);
             alpha += dp * std::fmin(2.0 * a.r, 2.0 * b.r);
         }

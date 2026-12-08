@@ -41,7 +41,7 @@ Kiểm: 20 file mẫu đều hợp lệ theo checker Python, mỗi file < 10 s.
 `tools/bench.py` (chạy song song, gọi checker, bảng n/UB/thời gian/hợp lệ, CSV vào `runs/`), `tools/viz.py` (SVG, lật trục y, tô màu theo bộ).
 Kiểm: bench trên 50 file in bảng; viz mở được trong trình duyệt.
 
-## 7. Tối ưu thêm bộ — Heavy — [ ]
+## 7. Tối ưu thêm bộ — Heavy — [x] (100 file: n trung bình 17,51 → 18,06, 51 file thêm bộ, 0 file mất, n/ub_gap 0,802 → 0,830, 100 % hợp lệ, ≤ 58,2 s; --stall mặc định tắt)
 Tối thiểu hoá chồng lấn để thử n+1 (ALGO.md), đa seed/đa luồng, dừng sớm khi đạt UB, giới hạn thời gian cứng.
 Kiểm: bench 100 file: n trung bình tăng so với task 5, 100 % hợp lệ, không file nào > 60 s.
 

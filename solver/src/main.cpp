@@ -2,13 +2,18 @@
 //      [--iters N] [--free-rot 0|1] [--stall S=0]
 // nest --validate <input.json> <layout.json>
 //
-// Solve mode (docs/ALGO.md §3, §4, §6): writes the empty layout at once, then runs phase 1 (NFP
-// bottom-left-fill portfolio), validates the best layout with validate::check (dropping
+// Solve mode (docs/ALGO.md §3, §4, §5, §6): writes the empty layout at once, then runs phase 1
+// (NFP bottom-left-fill portfolio), validates the best layout with validate::check (dropping
 // violating sets on failure, logged as VALIDATOR BUG) and replaces the output file atomically
-// (temp file + rename). A watchdog thread exits at --time minus a small margin, leaving the last
-// validated layout on disk. Phase 2 (task 7) is not implemented yet: --iters, --free-rot and
-// --stall are parsed and ignored. The last stderr line is `n=.. ub=.. ub_gap=.. util=.. n0=..
-// variant=.. time=..`.
+// (temp file + rename). Phase 2 (strip-shrink + GLS workers, skipped with --phase1-only) then
+// raises n one set at a time; every N it finds is validated (no repair) before it replaces the
+// file. A watchdog thread exits at --time minus a small margin, leaving the last validated layout
+// on disk. --iters N caps the GLS iterations per worker (with --threads 1 the run is
+// bit-reproducible); --free-rot 1 adds continuous rotation steps to the coordinate descent;
+// --stall S stops phase 2 when the best strip length has not improved by >= 0.05 % for S s.
+// The last stderr line is `n=.. ub=.. ub_gap=.. util=.. n0=.. variant=.. time=..` followed by the
+// phase-2 keys (n1, p2_*, t_first_gain, stallS / stallS_n = when a stall of S s would have
+// stopped the run and the n it would have kept).
 //
 // Validate mode parses a layout, runs validate::check and prints a JSON report to stdout; exit 0
 // valid, 1 invalid, 2 unreadable input.
@@ -29,6 +34,7 @@
 #include <nlohmann/json.hpp>
 
 #include "io/layout.hpp"
+#include "opt/explore.hpp"
 #include "io/problem.hpp"
 #include "place/blf.hpp"
 #include "place/deadline.hpp"
@@ -103,6 +109,7 @@ struct Output {
     // summary of the layout on disk
     int n = 0, n0 = 0, variant = -1;
     long long ub = 0, ubGap = 0;
+    std::string extra;   // phase-2 keys appended to the final summary line
     double setArea = 0, L = 0, W = 0;
 
     void writeLocked(const std::string& text) {
@@ -167,6 +174,43 @@ void publish(Output& out, const io::Problem& pr, std::vector<validate::Placement
     out.variant = variant;
 }
 
+// Phase 2: a layout of exactly N sets replaces the file only if validate::check passes as is
+// (no repair: a violation is a bug, logged, and the incumbent stays) and N beats the file.
+bool publishStrict(Output& out, const io::Problem& pr, std::vector<validate::Placement> items, int N) {
+    place::assignSets(pr, items);
+    const validate::Report rep = validate::check(pr, items);
+    if (!rep.ok || rep.sets != N) {
+        std::fprintf(stderr, "nest: VALIDATOR BUG: phase-2 layout of %d sets rejected (%zu violations, %d sets)\n", N,
+                     rep.v.size(), rep.sets);
+        for (size_t k = 0; k < rep.v.size() && k < 20; ++k) {
+            const validate::Violation& v = rep.v[k];
+            std::fprintf(stderr, "nest: VALIDATOR BUG:   %s a=%d b=%d dist=%.9f\n", v.what.c_str(), v.a, v.b, v.dist);
+        }
+        return false;
+    }
+    std::lock_guard<std::mutex> lk(out.m);
+    if (N <= out.n) return false;
+    out.writeLocked(io::layoutJson(pr, items));
+    out.n = N;
+    return true;
+}
+
+// When a stall rule of S seconds would have fired (seconds since start, -1: never) and the n on
+// disk at that moment, from the phase-2 progress events.
+std::pair<double, int> stallFire(const opt::ImproveResult& r, int n0, double S) {
+    std::vector<double> ev = r.progress;
+    std::sort(ev.begin(), ev.end());
+    double fire = -1.0;
+    for (size_t k = 0; k < ev.size(); ++k) {
+        const double next = k + 1 < ev.size() ? ev[k + 1] : r.tEnd;
+        if (next - ev[k] >= S) { fire = ev[k] + S; break; }
+    }
+    int n = n0;
+    for (const auto& g : r.gains)
+        if (fire < 0 || g.first <= fire) n = std::max(n, g.second);
+    return {fire, n};
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -179,6 +223,7 @@ int main(int argc, char** argv) {
     int freeRot = 0;
     double stall = 0.0;
     bool validateMode = false, phase1Only = false;
+    opt::Params p2params;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&]() -> std::string {
@@ -192,6 +237,10 @@ int main(int argc, char** argv) {
             else if (a == "--iters") iters = std::stoll(next());
             else if (a == "--free-rot") freeRot = std::stoi(next());
             else if (a == "--stall") stall = std::stod(next());
+            else if (a == "--param") {   // tuning: opt::Params field, e.g. --param nMaxExplore=50
+                const std::string kv = next();
+                if (!opt::setParam(p2params, kv)) fail("bad --param " + kv);
+            }
             else if (a == "--phase1-only") phase1Only = true;
             else if (a == "--validate") validateMode = true;
             else if (!a.empty() && a[0] == '-') fail("unknown option " + a);
@@ -204,7 +253,6 @@ int main(int argc, char** argv) {
     }
     if (inPath.empty() || outPath.empty()) usage();
     if (validateMode) return runValidate(inPath, outPath);
-    (void)iters; (void)freeRot; (void)stall; (void)phase1Only;   // phase 2 (task 7)
     if (!(timeLimit > 0)) fail("--time must be positive");
     if (threads <= 0) threads = static_cast<int>(std::thread::hardware_concurrency());
     threads = std::max(1, std::min(threads, 16));
@@ -291,7 +339,52 @@ int main(int argc, char** argv) {
                      res.stats.regions ? double(res.stats.clipVertices) / res.stats.regions : 0.0);
         std::fprintf(stderr, "nest: scratch regions %lld (%.3f s)\n", res.stats.scratchRegions, res.stats.scratchSeconds);
         if (res.n > 0) publish(out, pr, res.best.items, res.n, res.bestVariant);
-        // Phase 2 (task 7) goes here; --phase1-only stops after phase 1 either way for now.
+
+        // Phase 2 (ALGO §5): from the validated phase-1 layout (the floor), never below it.
+        int p1n;
+        {
+            std::lock_guard<std::mutex> lk(out.m);
+            p1n = out.n;
+        }
+        if (!phase1Only && p1n == res.n && res.n < pr.ubGap) {
+            opt::ImproveConfig ic;
+            ic.params = p2params;
+            if (freeRot) ic.params.freeRot = true;
+            ic.threads = threads;
+            ic.seed = static_cast<uint64_t>(seed);
+            ic.dl = place::Deadline::at(t0 + secs(std::max(0.05, timeLimit - reserve)));
+            ic.iters = iters;
+            ic.stall = stall;
+            ic.t0 = t0;
+            const opt::ImproveResult r2 = opt::improve(
+                pr, cache, res, ic,
+                [&](const std::vector<validate::Placement>& items, int N) { return publishStrict(out, pr, items, N); });
+            if (!r2.error.empty()) std::fprintf(stderr, "nest: phase2 worker failed: %s\n", r2.error.c_str());
+            const double p2s = r2.tEnd - r2.tStart;
+            const double eps = r2.workerSeconds > 0 ? r2.evals / r2.workerSeconds : 0.0;
+            std::fprintf(stderr,
+                         "nest: phase2 %.3f s, workers=%d, evals=%lld (%.0f /s per worker), gls_iters=%lld, moves=%lld, "
+                         "separate=%lld (feasible %lld), disrupts=%lld%s\n",
+                         p2s, r2.workers, r2.evals, eps, r2.iters, r2.moves, r2.sepCalls, r2.sepFeasible, r2.disrupts,
+                         r2.stalled ? ", stopped by --stall" : "");
+            char buf[512];
+            int len = std::snprintf(buf, sizeof buf, " n1=%d p2_evals_per_s=%.0f t_first_gain=%.3f p2_iters=%lld p2_time=%.3f"
+                                    " p2_stalled=%d",
+                                    r2.n, eps, r2.gains.empty() ? -1.0 : r2.gains.front().first, r2.iters, p2s,
+                                    r2.stalled ? 1 : 0);
+            double next0 = -1.0;   // shortest phase-1 strip of n0 + 1 sets (how far the first gain is)
+            for (const auto& o : res.variants) {
+                auto it = o.res.strips.find(res.n + 1);
+                if (it != o.res.strips.end() && (next0 < 0 || it->second.length < next0)) next0 = it->second.length;
+            }
+            len += std::snprintf(buf + len, sizeof buf - len, " next0=%.1f", next0);
+            for (double S : {10.0, 15.0, 20.0}) {
+                const auto f = stallFire(r2, res.n, S);
+                len += std::snprintf(buf + len, sizeof buf - len, " stall%.0f=%.3f stall%.0f_n=%d", S, f.first, S, f.second);
+            }
+            std::lock_guard<std::mutex> lk(out.m);
+            out.extra = buf;
+        }
     } catch (const io::InputError& e) {
         std::fprintf(stderr, "nest: error: %s\n", e.what());
         rc = 2;
@@ -303,7 +396,7 @@ int main(int argc, char** argv) {
     stopWatchdog();
     {
         std::lock_guard<std::mutex> lk(out.m);
-        out.summaryLocked("");
+        out.summaryLocked(out.extra.c_str());
     }
     return rc;
 }
