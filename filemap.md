@@ -23,6 +23,9 @@
 - `tools/checker.py` — contest checker (rigid fit, sheet bounds, 1 mm gap via STRtree + GEOS distance, set completeness); CLI + `check(input, output)`
 - `tools/stats.py` — dataset statistics over `data/raw/train` → `docs/data-report.md`
 - `tools/tests/test_checker.py` — pytest suite for the checker (statement examples, failure cases, large real-piece layouts, runtime)
+- `tools/bench.py` — run the solver over many files (parallel, timeout), validate with checker, CSV + summary in `runs/<ts>_<label>/`, `--compare` against an earlier run
+- `tools/viz.py` — layout → SVG (y flipped, colour per set, violations in red), `--html` demo page
+- `tools/tests/test_bench_viz.py` — tests for bench/viz (fake solver, timeout, compare)
 - `tools/tests/fixtures/` — statement example input and n=1 / n=2 outputs
 - `tools/tests/` — pytest tests (`test_checker.py`, `test_placeholder.py`)
 - `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.

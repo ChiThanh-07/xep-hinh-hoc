@@ -37,7 +37,7 @@ Kiểm: test xanh; validator C++ và `tools/checker.py` cho cùng kết quả tr
 Thuật toán xếp dựng theo ALGO.md, CLI theo SPEC §7, gán set_id, in ≥ 12 chữ số, validator chạy cuối.
 Kiểm: 20 file mẫu đều hợp lệ theo checker Python, mỗi file < 10 s.
 
-## 6. Benchmark + SVG — Medium — [ ]
+## 6. Benchmark + SVG — Medium — [x]
 `tools/bench.py` (chạy song song, gọi checker, bảng n/UB/thời gian/hợp lệ, CSV vào `runs/`), `tools/viz.py` (SVG, lật trục y, tô màu theo bộ).
 Kiểm: bench trên 50 file in bảng; viz mở được trong trình duyệt.
 
