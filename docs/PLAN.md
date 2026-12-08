@@ -48,7 +48,7 @@ Kiểm: bench 100 file: n trung bình tăng so với task 5, 100 % hợp lệ, k
 ## 8. Chạy toàn bộ — Light — [ ]
 Bench 1000 file, viết `docs/results.md` (bảng, biểu đồ phân bố, vài SVG minh hoạ).
 
-## 9. Nháp thuyết minh S1 — Medium — [ ]
+## 9. Nháp thuyết minh S1 — Medium — [~] (nháp xong, chờ số liệu 1000 file: 5 chỗ TODO results.md)
 `docs/proposal/S1.md` tiếng Việt theo đúng các mục B1–B6 của Mẫu S1, dùng ALGO.md và results.md; để trống thông tin cá nhân. Nhóm tự chuyển sang file Word và điền.
 
 ## Việc của nhóm (không giao worker)
