@@ -21,7 +21,7 @@ Song song: 2 ∥ 3 sau task 1. Còn lại tuần tự.
 Tạo cây thư mục theo SPEC §4. CMake C++17 build ra `build/nest.exe` bằng g++/cmake đi kèm CLion (`C:/Program Files/JetBrains/CLion 2026.2.4.1/bin/mingw/bin`, `.../bin/cmake/win/x64/bin`); script `scripts/build.ps1`. Vendor Clipper2 (C++) và nlohmann/json single-header vào `solver/third_party/` kèm file LICENSE. `nest` tạm thời đọc input, ghi `{"placements":[]}` (hợp lệ, n=0). `tools/requirements.txt`. Clone dataset vào `data/raw/` (**chỉ khi người dùng đã cho phép**). `THIRD_PARTY.md`, `docs/AI_USAGE.md` (khung). Cập nhật `filemap.md`.
 Kiểm: `scripts/build.ps1` chạy sạch; `build/nest.exe data/raw/.../set_000000.json out/x.json` ra JSON rỗng hợp lệ.
 
-## 2. Checker Python + thống kê — Careful — [ ]
+## 2. Checker Python + thống kê — Careful — [x]
 `tools/checker.py` tái hiện đúng SPEC §1 và đề: khớp xoay+dời (trung bình đỉnh + quay số phức), ε = 1e-6, nằm trong vải, khoảng cách mọi cặp ≥ 1−ε (đa giác–đa giác chính xác theo đoạn thẳng, tròn–đa giác, tròn–tròn, có trường hợp lồng nhau), đủ bộ/đủ đỉnh, trả JSON {valid, n, WA, utilization, errors}. Test bằng 2 ví dụ trong đề + các ca lỗi tự dựng (lật, sai thứ tự đỉnh, khe 0,999, bộ thiếu mảnh, mảnh lồng trong hõm). `tools/stats.py`: A_bộ, cận trên theo diện tích, phân bố số đỉnh/kích thước → `docs/data-report.md`.
 Kiểm: `python -m pytest tools/tests` xanh; data-report có số liệu đủ 1000 file.
 

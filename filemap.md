@@ -20,7 +20,11 @@
 - `solver/third_party/Clipper2/` — Clipper2 1.5.4 include/src + LICENSE
 - `solver/third_party/nlohmann_json/` — nlohmann/json 3.12.0 `nlohmann/json.hpp` + LICENSE.MIT
 - `tools/requirements.txt` — Python deps
-- `tools/tests/` — pytest tests (`test_placeholder.py` for now)
+- `tools/checker.py` — contest checker (rigid fit, sheet bounds, 1 mm gap via STRtree + GEOS distance, set completeness); CLI + `check(input, output)`
+- `tools/stats.py` — dataset statistics over `data/raw/train` → `docs/data-report.md`
+- `tools/tests/test_checker.py` — pytest suite for the checker (statement examples, failure cases, large real-piece layouts, runtime)
+- `tools/tests/fixtures/` — statement example input and n=1 / n=2 outputs
+- `tools/tests/` — pytest tests (`test_checker.py`, `test_placeholder.py`)
 - `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)
