@@ -45,10 +45,10 @@ Kiểm: bench trên 50 file in bảng; viz mở được trong trình duyệt.
 Tối thiểu hoá chồng lấn để thử n+1 (ALGO.md), đa seed/đa luồng, dừng sớm khi đạt UB, giới hạn thời gian cứng.
 Kiểm: bench 100 file: n trung bình tăng so với task 5, 100 % hợp lệ, không file nào > 60 s.
 
-## 8. Chạy toàn bộ — Light — [ ]
+## 8. Chạy toàn bộ — Light — [x] (1000/1000 hợp lệ, n 18,37, n/ub_gap 0,826, tối đa 57,7 s; pha 2 thêm bộ ở 468 file, 0 mất)
 Bench 1000 file, viết `docs/results.md` (bảng, biểu đồ phân bố, vài SVG minh hoạ).
 
-## 9. Nháp thuyết minh S1 — Medium — [~] (nháp xong, chờ số liệu 1000 file: 5 chỗ TODO results.md)
+## 9. Nháp thuyết minh S1 — Medium — [x] (nháp B1–B6; nhóm điền phần A và chỗ [...])
 `docs/proposal/S1.md` tiếng Việt theo đúng các mục B1–B6 của Mẫu S1, dùng ALGO.md và results.md; để trống thông tin cá nhân. Nhóm tự chuyển sang file Word và điền.
 
 ## Việc của nhóm (không giao worker)

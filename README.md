@@ -1,0 +1,61 @@
+# Fabric nesting solver — IT Hackathon 2026 (qualifier)
+
+Places as many complete sets of polygon/circle pieces as possible on a 6000 × 1500 mm sheet,
+with free rotation, no flipping and a 1 mm gap between every pair of pieces.
+C++17 core solver plus Python tooling (checker, benchmark, visualisation).
+
+Results on the 1000 training files: 100 % valid, mean n = 18.37 sets, mean n/ub_gap = 0.826,
+≤ 58 s per file — see [docs/results.md](docs/results.md).
+
+## Build
+
+Requirements: CMake ≥ 3.16, a C++17 compiler (tested with MinGW g++ 15.2 + Ninja on Windows 11).
+
+```powershell
+powershell -File scripts/build.ps1          # uses the MinGW/CMake/Ninja bundled with CLion (path set in the script)
+```
+
+Any other toolchain:
+
+```sh
+cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cmake
+```
+
+Output: `build/nest.exe`, `build/nest_tests.exe`. With MinGW, keep `libwinpthread-1.dll` next to `nest.exe` (the build copies it).
+
+## Run
+
+```sh
+build/nest.exe <input.json> <output.json> [--time S] [--seed K] [--threads T]
+```
+
+- `--time` (default 60 s): wall-clock budget; the output file always holds the last validated layout.
+- `--threads` (default: hardware threads, max 16); `--threads 1 --iters N --seed K` gives byte-identical output.
+- `--phase1-only`: constructive placement only (a few seconds).
+- `build/nest.exe --validate <input.json> <layout.json>`: run the internal validator.
+
+## Check, test, benchmark (Python 3.11)
+
+```sh
+pip install -r tools/requirements.txt
+python tools/checker.py <input.json> <output.json>        # contest rules: valid?, n, WA
+python -m pytest tools/tests                               # Python tests
+build/nest_tests.exe                                       # C++ tests
+python tools/bench.py --sample 50                          # many files in parallel, CSV in runs/
+python tools/viz.py <input.json> <output.json> -o out.svg  # draw a layout
+```
+
+The training data goes in `data/raw/train/` (not in the repo).
+
+## Documentation
+
+- [docs/SPEC.md](docs/SPEC.md) — problem and architecture (Vietnamese)
+- [docs/ALGO.md](docs/ALGO.md) — algorithm: safe offset for the gap, NFP bottom-left-fill portfolio, strip-shrink + guided local search
+- [docs/results.md](docs/results.md) — benchmark on 1000 files
+- [filemap.md](filemap.md) — file index
+
+## Third-party code and AI use
+
+- Clipper2 (Boost Software License) and nlohmann/json (MIT), vendored in `solver/third_party/` — see [THIRD_PARTY.md](THIRD_PARTY.md). The placement algorithm is our own; no nesting engine is used.
+- AI coding assistants were used and are declared in [docs/AI_USAGE.md](docs/AI_USAGE.md).
