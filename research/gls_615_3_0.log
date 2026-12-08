@@ -1,0 +1,6 @@
+set 615 N=3 pieces=84 BLF length 1932.3 density 0.7714 (prep 1.7s)
+  t=  38.5s  feasible at length 1913.0  density 0.7792  (r=0.0100)
+  t= 213.5s  feasible at length 1898.6  density 0.7851  (r=0.0075)
+  t= 606.6s  feasible at length 1887.9  density 0.7895  (r=0.0056)
+  t= 883.0s  feasible at length 1880.0  density 0.7929  (r=0.0042)
+{"file": 615, "N": 3, "pieces": 84, "blf_len": 1932.297, "blf_density": 0.7714207579885488, "final_len": 1879.982169286441, "final_density": 0.7928873160349019, "seconds": 900.0, "gap_violations": 0}

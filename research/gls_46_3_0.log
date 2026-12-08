@@ -1,0 +1,9 @@
+set 46 N=3 pieces=102 BLF length 1169.7 density 0.7182 (prep 2.3s)
+  t=   0.2s  feasible at length 1157.6  density 0.7257  (r=0.0100)
+  t=   0.2s  feasible at length 1140.3  density 0.7367  (r=0.0150)
+  t=   1.0s  feasible at length 1117.5  density 0.7518  (r=0.0200)
+  t=  11.2s  feasible at length 1095.1  density 0.7671  (r=0.0200)
+  t=  46.3s  feasible at length 1073.2  density 0.7828  (r=0.0200)
+  t= 578.8s  feasible at length 1062.5  density 0.7907  (r=0.0100)
+  t= 690.7s  feasible at length 1054.5  density 0.7967  (r=0.0075)
+{"file": 46, "N": 3, "pieces": 102, "blf_len": 1169.663, "blf_density": 0.7182143879313959, "final_len": 1054.500266666204, "final_density": 0.7966510983319829, "seconds": 900.0, "gap_violations": 0}

@@ -10,7 +10,7 @@ Trạng thái: `[ ]` chưa làm, `[~]` đang làm, `[x]` đã nghiệm thu. Tier
 | 3 | Nghiên cứu & chốt thuật toán (`docs/ALGO.md`) | Heavy | 1 |
 | 4 | Lõi hình học + validator C++ | Careful | 2, 3 |
 | 5 | Xếp dựng + CLI | Medium | 4 |
-| 6 | Benchmark hàng loạt + SVG | Medium | 2, 5 |
+| 6 | Benchmark hàng loạt + SVG | Medium | 2 (chạy song song task 4) |
 | 7 | Tối ưu: thêm bộ bằng local search | Heavy (→ Fable nếu kẹt) | 6 |
 | 8 | Chạy toàn bộ 1000 file, `docs/results.md` | Light | 7 |
 | 9 | Nháp thuyết minh Mẫu S1 | Medium | 3, 8 |
@@ -25,7 +25,7 @@ Kiểm: `scripts/build.ps1` chạy sạch; `build/nest.exe data/raw/.../set_0000
 `tools/checker.py` tái hiện đúng SPEC §1 và đề: khớp xoay+dời (trung bình đỉnh + quay số phức), ε = 1e-6, nằm trong vải, khoảng cách mọi cặp ≥ 1−ε (đa giác–đa giác chính xác theo đoạn thẳng, tròn–đa giác, tròn–tròn, có trường hợp lồng nhau), đủ bộ/đủ đỉnh, trả JSON {valid, n, WA, utilization, errors}. Test bằng 2 ví dụ trong đề + các ca lỗi tự dựng (lật, sai thứ tự đỉnh, khe 0,999, bộ thiếu mảnh, mảnh lồng trong hõm). `tools/stats.py`: A_bộ, cận trên theo diện tích, phân bố số đỉnh/kích thước → `docs/data-report.md`.
 Kiểm: `python -m pytest tools/tests` xanh; data-report có số liệu đủ 1000 file.
 
-## 3. Nghiên cứu & chốt thuật toán — Heavy — [ ]
+## 3. Nghiên cứu & chốt thuật toán — Heavy — [x]
 Khảo sát nesting 2D xoay tự do (BLF, NFP/orbital, Minkowski, GLS overlap-minimization kiểu sparrow/jagua-rs, cách xếp theo cặp 0°/180°) và đối chiếu với đặc thù dữ liệu (rập quần, 52–75 đỉnh, tấm dài 6000). Prototype nhanh bằng Python/shapely trên vài file để đo: tỉ lệ dùng vải đạt được với tập góc khác nhau, chi phí kiểm tra va chạm. Viết `docs/ALGO.md`: thuật toán chọn, cấu trúc dữ liệu, tập góc, ngân sách thời gian, rủi ro, và brief chính xác cho task 4/5/7. Ghi tài liệu tham khảo (dùng cho S1 mục B1, B4).
 Kiểm: orchestrator duyệt ALGO.md; có bảng số đo prototype.
 

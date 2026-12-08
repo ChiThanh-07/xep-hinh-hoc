@@ -25,6 +25,7 @@
 - `tools/tests/test_checker.py` — pytest suite for the checker (statement examples, failure cases, large real-piece layouts, runtime)
 - `tools/tests/fixtures/` — statement example input and n=1 / n=2 outputs
 - `tools/tests/` — pytest tests (`test_checker.py`, `test_placeholder.py`)
+- `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.
 - `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)
