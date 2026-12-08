@@ -12,5 +12,15 @@
 - `solver/` — C++ core (src/geom, src/collide, src/place, src/opt, src/validate, src/io, third_party)
 - `tools/` — Python checker, stats, bench, viz, tests
 - `scripts/` — build and helper scripts
+- `scripts/build.ps1` — configure + build Release (Ninja, CLion MinGW) into `build/`
+- `CMakeLists.txt` — targets `nest`, `nest_tests`, static lib `clipper2`; binaries + `libwinpthread-1.dll` to `build/`
+- `solver/src/main.cpp` — CLI entry: parse args, read input, write empty layout, print summary
+- `solver/src/{geom,collide,place,opt,validate,io}/README.md` — module placeholders
+- `solver/tests/test_main.cpp` — assert-based C++ tests (`nest_tests`)
+- `solver/third_party/Clipper2/` — Clipper2 1.5.4 include/src + LICENSE
+- `solver/third_party/nlohmann_json/` — nlohmann/json 3.12.0 `nlohmann/json.hpp` + LICENSE.MIT
+- `tools/requirements.txt` — Python deps
+- `tools/tests/` — pytest tests (`test_placeholder.py` for now)
+- `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)

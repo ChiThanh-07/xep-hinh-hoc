@@ -17,7 +17,7 @@ Trạng thái: `[ ]` chưa làm, `[~]` đang làm, `[x]` đã nghiệm thu. Tier
 
 Song song: 2 ∥ 3 sau task 1. Còn lại tuần tự.
 
-## 1. Scaffold — Light — [ ]
+## 1. Scaffold — Light — [x]
 Tạo cây thư mục theo SPEC §4. CMake C++17 build ra `build/nest.exe` bằng g++/cmake đi kèm CLion (`C:/Program Files/JetBrains/CLion 2026.2.4.1/bin/mingw/bin`, `.../bin/cmake/win/x64/bin`); script `scripts/build.ps1`. Vendor Clipper2 (C++) và nlohmann/json single-header vào `solver/third_party/` kèm file LICENSE. `nest` tạm thời đọc input, ghi `{"placements":[]}` (hợp lệ, n=0). `tools/requirements.txt`. Clone dataset vào `data/raw/` (**chỉ khi người dùng đã cho phép**). `THIRD_PARTY.md`, `docs/AI_USAGE.md` (khung). Cập nhật `filemap.md`.
 Kiểm: `scripts/build.ps1` chạy sạch; `build/nest.exe data/raw/.../set_000000.json out/x.json` ra JSON rỗng hợp lệ.
 

@@ -10,7 +10,7 @@ Nguồn: `02 - Đề thi IT Hackathon 2026.docx`, `03 - Thể lệ IT Hackathon.
 - Ràng buộc: xoay góc bất kỳ, **không lật**; nằm trọn trong [0,L]×[0,W] (chạm mép được); khoảng cách mọi cặp mảnh ≥ g = 1 mm (kể cả cùng bộ); không có bộ dở dang. Một vi phạm → cả lời giải n = 0.
 - Checker: double, ε = 1e-6 mm; khớp phép xoay+dời bằng trung bình đỉnh + phép quay số phức; mỗi đỉnh lệch ≤ ε.
 - Giới hạn: ≤ 30 loại, ≤ 40 mảnh/bộ, 2 phút/bộ test. Không mạng, không nhận diện bộ test.
-- Dữ liệu huấn luyện: 1000 file `set_000000..999.json`, 6–16 loại, 8–40 mảnh/bộ, 52–75 đỉnh, mảnh nằm trong đường tròn đường kính ≤ 583 mm. **Bộ test chấm khác đường viền / khoảng giá trị** → không được overfit.
+- Dữ liệu huấn luyện (`data/raw/train/`): 1000 file `set_000000..999.json`, 6–16 loại, 8–40 mảnh/bộ, 52–75 đỉnh theo đề (README dataset ghi 4–96 → code phải chịu 3–256), mảnh nằm trong đường tròn đường kính ≤ 583 mm. **Bộ test chấm khác đường viền / khoảng giá trị** → không được overfit.
 
 ## 2. Mục tiêu & phi mục tiêu
 
