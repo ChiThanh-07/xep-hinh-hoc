@@ -1,0 +1,16 @@
+# Tài liệu gốc của BTC (không đưa vào repo)
+/*.doc
+/*.docx
+# Dữ liệu huấn luyện tải về
+/data/raw/
+# Kết quả chạy
+/out/
+/runs/
+# Build
+/target/
+/build/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.DS_Store
