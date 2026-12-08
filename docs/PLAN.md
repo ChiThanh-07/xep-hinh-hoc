@@ -33,7 +33,7 @@ Kiểm: orchestrator duyệt ALGO.md; có bảng số đo prototype.
 Theo `docs/ALGO.md`. Đa giác/tròn, xoay, offset an toàn (SPEC §5), broad-phase + narrow-phase, khoảng cách chính xác, validator chặt hơn checker. Unit test C++ (doctest hoặc tự viết, không thêm dependency lớn).
 Kiểm: test xanh; validator C++ và `tools/checker.py` cho cùng kết quả trên ≥ 200 bố cục ngẫu nhiên (có ca sát 1 mm).
 
-## 5. Xếp dựng + CLI — Medium — [ ]
+## 5. Xếp dựng + CLI — Careful — [x] (20 file: n/ub_gap 0,790; 30 file khác: 0,801; 100 % hợp lệ, ≤ 4 s)
 Thuật toán xếp dựng theo ALGO.md, CLI theo SPEC §7, gán set_id, in ≥ 12 chữ số, validator chạy cuối.
 Kiểm: 20 file mẫu đều hợp lệ theo checker Python, mỗi file < 10 s.
 

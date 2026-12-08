@@ -1,5 +1,5 @@
 // nest_tests: assert-based unit tests for the geometry core, collision, validator and I/O
-// (docs/ALGO.md §9 task 4). No framework: groups count passed/failed checks.
+// (docs/ALGO.md §9 task 4), and the NFP / BLF / portfolio of phase 1 (task 5). No framework: groups count passed/failed checks.
 // Training-data tests read data/raw/train relative to NEST_ROOT (set by CMake) and are skipped
 // with a note when the data is absent.
 #include <algorithm>
@@ -20,6 +20,9 @@
 #include "geom/polygon.hpp"
 #include "io/layout.hpp"
 #include "io/problem.hpp"
+#include "place/blf.hpp"
+#include "place/nfp.hpp"
+#include "place/portfolio.hpp"
 #include "validate/validate.hpp"
 
 #ifndef NEST_ROOT
@@ -726,6 +729,236 @@ void testValidatorTiming() {
                 pr.L, pr.W, ms, r.minGap, r.sets);
 }
 
+// ------------------------------------------------------------------------------------------
+// Task 5: NFP and BLF (docs/ALGO.md §4).
+
+using place::Path64;
+using place::Paths64;
+using place::Point64;
+
+Path64 ipath(const Ring& r) { return place::toPath64(r); }
+
+double loopsArea(const Paths64& ps) {
+    double a = 0;
+    for (const Path64& p : ps) a += Clipper2Lib::Area(p);
+    return a / (place::kScale * place::kScale);
+}
+
+// NonZero winding of the loops at p (outer loops +1, holes -1).
+int winding(const Paths64& loops, Point64 p) {
+    int w = 0;
+    for (const Path64& l : loops)
+        if (Clipper2Lib::PointInPolygon(p, l) == Clipper2Lib::PointInPolygonResult::IsInside)
+            w += Clipper2Lib::IsPositive(l) ? 1 : -1;
+    return w;
+}
+
+// Distance (mm) from p to the loops' boundary.
+double loopsBoundaryDist(const Paths64& loops, Vec2 p) {
+    double d = 1e300;
+    for (const Path64& l : loops)
+        for (size_t i = 0; i < l.size(); ++i) {
+            const Point64& a = l[i];
+            const Point64& b = l[(i + 1) % l.size()];
+            d = std::fmin(d, geom::pointSegDistance(p, {a.x / place::kScale, a.y / place::kScale},
+                                                    {b.x / place::kScale, b.y / place::kScale}));
+        }
+    return d;
+}
+
+Ring mmRing(const Path64& p) {
+    Ring r;
+    for (const Point64& q : p) r.push_back({q.x / place::kScale, q.y / place::kScale});
+    return r;
+}
+
+void testNfp() {
+    // Two squares: NFP(A, B) = [-b, a]^2 for A = [0,a]^2, B = [0,b]^2 (offsets of B overlapping A).
+    for (auto [a, b] : {std::pair<double, double>{10, 4}, {3.5, 7.25}, {100, 100}}) {
+        for (int full = 0; full < 2; ++full) {
+            const place::Nfp f = full ? place::computeNfpFull(ipath(sq(0, 0, a)), ipath(sq(0, 0, b)))
+                                      : place::computeNfp(ipath(sq(0, 0, a)), ipath(sq(0, 0, b)));
+            CHECK(f.loops.size() == 1);
+            CHECK_NEAR(loopsArea(f.loops), (a + b) * (a + b), 1e-6);
+            CHECK(f.box.x0 == std::llround(-b * place::kScale) && f.box.x1 == std::llround(a * place::kScale));
+            CHECK(f.box.y0 == std::llround(-b * place::kScale) && f.box.y1 == std::llround(a * place::kScale));
+        }
+    }
+    // Shifted square B = [2,2+b]^2: the NFP shifts by -2 (reference point is B's origin).
+    {
+        const place::Nfp f = place::computeNfp(ipath(sq(0, 0, 10)), ipath(sq(2, 2, 4)));
+        CHECK(f.box.x0 == std::llround(-6 * place::kScale) && f.box.x1 == std::llround(8 * place::kScale));
+    }
+    // L, U and a closed cavity: staged union equals the single full quad union. A 30 mm square
+    // fits in the 60 x 60 cavity but not through its 10 mm slot: the NFP has a true hole
+    // d in [20, 50]^2 (area 900 mm^2).
+    {
+        const Ring cav = {{0, 0}, {100, 0}, {100, 100}, {55, 100}, {55, 80}, {80, 80},
+                          {80, 20}, {20, 20}, {20, 80}, {45, 80}, {45, 100}, {0, 100}};
+        const Ring smallSq = sq(0, 0, 30);
+        for (const Ring* A : {&kU, &cav})
+            for (const Ring* B : {&kL, &smallSq, &kU}) {
+                const place::Nfp r = place::computeNfp(ipath(*A), ipath(*B));
+                const place::Nfp f = place::computeNfpFull(ipath(*A), ipath(*B));
+                CHECK_NEAR(loopsArea(r.loops), loopsArea(f.loops), 1e-3);
+                CHECK(r.loops.size() == f.loops.size());
+            }
+        const place::Nfp h = place::computeNfp(ipath(cav), ipath(smallSq));
+        CHECK(h.loops.size() == 2);
+        CHECK_NEAR(loopsArea(h.loops), 130.0 * 130.0 - 900.0, 1e-3);
+        CHECK(winding(h.loops, Point64(std::llround(35 * place::kScale), std::llround(35 * place::kScale))) == 0);
+        CHECK(winding(h.loops, Point64(std::llround(35 * place::kScale), std::llround(55 * place::kScale))) == 1);
+    }
+    if (!haveData()) { std::printf("    (training data absent: skipped)\n"); return; }
+    // Training kinds: staged vs single-union NFP (area, winding), NFP vs collide() on random rays, and
+    // NFP boundary points keep the colShapes apart.
+    std::mt19937_64 rng(11);
+    std::uniform_real_distribution<double> U(0, 1);
+    long pairs = 0, areaBad = 0, windBad = 0, rayBad = 0, raySamples = 0, contactBad = 0, contacts = 0;
+    double msRed = 0, msFull = 0;
+    for (int fidx : {0, 119, 376, 563, 749, 902}) {
+        const io::Problem pr = loadTrain(fidx);
+        const place::Kinds kinds(pr);
+        for (int it = 0; it < 40; ++it) {
+            const int ka = static_cast<int>(U(rng) * kinds.count()) % kinds.count();
+            const int kb = static_cast<int>(U(rng) * kinds.count()) % kinds.count();
+            const place::KindInfo& A = kinds[ka];
+            const place::KindInfo& B = kinds[kb];
+            auto t0 = std::chrono::steady_clock::now();
+            const place::Nfp r = place::computeNfp(A.nfp, B.nfp);
+            auto t1 = std::chrono::steady_clock::now();
+            const place::Nfp f = place::computeNfpFull(A.nfp, B.nfp);
+            auto t2 = std::chrono::steady_clock::now();
+            msRed += std::chrono::duration<double, std::milli>(t1 - t0).count();
+            msFull += std::chrono::duration<double, std::milli>(t2 - t1).count();
+            ++pairs;
+            const double ar = loopsArea(Clipper2Lib::Union(r.loops, Clipper2Lib::FillRule::NonZero)),
+                         af = loopsArea(Clipper2Lib::Union(f.loops, Clipper2Lib::FillRule::NonZero));
+            if (std::fabs(ar - af) > 1e-6 * af + 0.1) {
+                ++areaBad;
+                if (areaBad <= 5)
+                    std::fprintf(stderr, "    file %d kinds %d/%d: area staged %.6f full %.6f, loops %zu/%zu\n", fidx,
+                                 ka, kb, ar, af, r.loops.size(), f.loops.size());
+            }
+            const collide::Shape sa = collide::makeShape(mmRing(A.nfp), false);
+            const collide::Shape sb = collide::makeShape(mmRing(B.nfp), false);
+            // random rays from the origin (always inside: the shapes overlap at d = 0)
+            for (int ray = 0; ray < 8; ++ray) {
+                const double ang = 2 * kPi * U(rng);
+                const double rmax = 0.6 * (A.col.diam + B.col.diam) + 2;
+                for (int s = 0; s < 40; ++s) {
+                    const double rr = rmax * (s + U(rng)) / 40;
+                    const Vec2 d{rr * std::cos(ang), rr * std::sin(ang)};
+                    const Point64 pi(std::llround(d.x * place::kScale), std::llround(d.y * place::kScale));
+                    const Vec2 dq{pi.x / place::kScale, pi.y / place::kScale};
+                    if (loopsBoundaryDist(r.loops, dq) < 1e-3 || loopsBoundaryDist(f.loops, dq) < 1e-3) continue;
+                    const bool inR = winding(r.loops, pi) != 0, inF = winding(f.loops, pi) != 0;
+                    const bool col = collide::collide(sa, collide::placed(sb, 0.0, dq));
+                    ++raySamples;
+                    windBad += inR != inF;
+                    rayBad += inR != col;
+                }
+            }
+            // every NFP vertex is a touching position of the nfpShapes: colShapes must be apart
+            const collide::Shape ca = A.col;
+            for (const Path64& l : r.loops)
+                for (size_t i = 0; i < l.size(); i += 3) {
+                    const Vec2 d{l[i].x / place::kScale, l[i].y / place::kScale};
+                    ++contacts;
+                    contactBad += collide::collide(ca, collide::placed(B.col, 0.0, d));
+                }
+        }
+    }
+    CHECK(areaBad == 0);
+    CHECK(windBad == 0);
+    CHECK(rayBad == 0);
+    CHECK(contactBad == 0);
+    std::printf("    %ld kind pairs: area mismatches %ld; %ld ray samples, %ld staged/full and %ld NFP/collide "
+                "mismatches; %ld contact vertices, %ld colShape collisions; NFP %.3f ms (full union %.3f ms)\n",
+                pairs, areaBad, raySamples, windBad, rayBad, contacts, contactBad, msRed / pairs, msFull / pairs);
+}
+
+void testBlf() {
+    if (!haveData()) { std::printf("    (training data absent: skipped)\n"); return; }
+    const io::Problem pr = loadTrain(376);
+    const place::Kinds kinds(pr);
+    place::NfpCache cache(kinds);
+    const place::BlfConfig cfg = place::variantConfig(0, 1);
+    place::BlfStats st;
+    const auto lay = place::blf(pr, cache, 5, cfg, nullptr, 0.0, place::Deadline::never(), &st);
+    CHECK(lay.has_value());
+    if (!lay) return;
+    CHECK(static_cast<long long>(lay->items.size()) == 5 * pr.perSet);
+    CHECK(lay->length > 0 && lay->length <= 3 * pr.L);
+    CHECK_NEAR(place::usedLength(pr, lay->items), lay->length, 1e-9);
+    io::Problem strip = pr;
+    strip.L = 3 * pr.L;   // a strip layout is valid inside [0, 3L] x [0, W]
+    validate::Report rep = validate::check(strip, lay->items);
+    CHECK(rep.ok);
+    CHECK(rep.sets == 5);
+    CHECK(rep.minGap >= 1.0001);
+    CHECK(st.rejected == 0);
+    // the first item sits at the bottom-left corner of the strip
+    // append one more set right of the layout: fixed parts are kept and respected
+    const double x0 = lay->length + 1.002;
+    const auto lay2 = place::blf(pr, cache, 1, cfg, &*lay, x0);
+    CHECK(lay2.has_value());
+    if (lay2) {
+        CHECK(static_cast<long long>(lay2->items.size()) == 6 * pr.perSet);
+        for (size_t i = 0; i < lay->items.size(); ++i) CHECK(lay2->items[i].p == lay->items[i].p);
+        double minx = 1e300;
+        for (size_t i = lay->items.size(); i < lay2->items.size(); ++i) {
+            const auto& it = lay2->items[i];
+            const AABB b = geom::bounds(geom::rotated(pr.types[it.type].orig, it.theta));
+            minx = std::fmin(minx, it.p.x + b.x0);
+        }
+        CHECK(minx >= x0 - 1e-6);
+        const validate::Report r2 = validate::check(strip, lay2->items);
+        CHECK(r2.ok && r2.sets == 6);
+    }
+    // item order: perturbation keeps the multiset and changes the sequence
+    auto o0 = place::itemOrder(pr, 3, place::variantConfig(0, 1));
+    auto o7 = place::itemOrder(pr, 3, place::variantConfig(7, 1));
+    CHECK(o0 != o7);
+    std::sort(o0.begin(), o0.end());
+    std::sort(o7.begin(), o7.end());
+    CHECK(o0 == o7);
+    CHECK(place::itemOrder(pr, 3, place::variantConfig(9, 1)) == place::itemOrder(pr, 3, place::variantConfig(9, 1)));
+    CHECK(place::itemOrder(pr, 3, place::variantConfig(9, 1)) != place::itemOrder(pr, 3, place::variantConfig(9, 2)));
+    // N-search of one variant: feasible layout of n sets fits the sheet and validates
+    const place::VariantResult vr = place::searchN(pr, cache, cfg, place::Deadline::never());
+    CHECK(vr.n >= 1 && vr.n <= pr.ubGap);
+    CHECK(vr.feasible.length <= pr.L);
+    CHECK(vr.strips.count(vr.n) == 1);
+    CHECK(vr.n == pr.ubGap || vr.strips.count(vr.n + 1) == 1);   // the sign change was observed
+    if (vr.strips.count(vr.n + 1)) CHECK(vr.strips.at(vr.n + 1).length > pr.L);
+    const validate::Report r3 = validate::check(pr, vr.feasible.items);
+    CHECK(r3.ok && r3.sets == vr.n);
+    // portfolio: deterministic across thread counts
+    const io::Problem p2 = loadTrain(119);
+    const place::Kinds k2(p2);
+    place::NfpCache c1(k2), c4(k2);
+    const auto a = place::runPortfolio(p2, c1, 1, 7, place::Deadline::never(), 4);
+    const auto b = place::runPortfolio(p2, c4, 4, 7, place::Deadline::never(), 4);
+    CHECK(a.n == b.n && a.bestVariant == b.bestVariant && a.n >= 1);
+    CHECK(a.best.items.size() == b.best.items.size());
+    bool same = a.best.items.size() == b.best.items.size();
+    for (size_t i = 0; same && i < a.best.items.size(); ++i)
+        same = a.best.items[i].p == b.best.items[i].p && a.best.items[i].theta == b.best.items[i].theta &&
+               a.best.items[i].setId == b.best.items[i].setId;
+    CHECK(same);
+    for (int v = 0; v < 4; ++v) CHECK(a.variants[v].res.n == b.variants[v].res.n);
+    CHECK(validate::check(p2, a.best.items).ok);
+    // an expired deadline yields no layout (and no crash)
+    place::Deadline past = place::Deadline::in(-1.0);
+    CHECK(!place::blf(pr, cache, 2, cfg, nullptr, 0.0, past).has_value());
+    const auto cut = place::runPortfolio(pr, cache, 2, 1, past, 4);
+    CHECK(cut.n == 0 && cut.best.items.empty());
+    std::printf("    BLF 5 sets of set_000376: %lld placements, %.1f us each; searchN n=%d in %d runs; "
+                "portfolio(4 variants) on set_000119 n=%d variant=%d\n",
+                st.placements, 1e6 * st.seconds / std::max(1LL, st.placements), vr.n, vr.runs, a.n, a.bestVariant);
+}
+
 }  // namespace
 
 int main() {
@@ -744,6 +977,8 @@ int main() {
     runGroup("io", testIo);
     runGroup("policy_angles", testAngles);
     runGroup("validator_timing", testValidatorTiming);
+    runGroup("nfp", testNfp);
+    runGroup("blf", testBlf);
     long pass = 0, fail = 0;
     for (const Group& g : groups) { pass += g.pass; fail += g.fail; }
     std::printf("nest_tests: %ld checks passed, %ld failed\n", pass, fail);

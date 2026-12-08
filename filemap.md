@@ -20,7 +20,11 @@
 - `solver/src/validate/` — strict validator (gap ≥ 1.0001 on original shapes, rigid-fit self-check, bounds, sets) + `dropViolatingSets`
 - `solver/src/io/problem` — input model: per-type orig/col/nfp shapes, angle policies, A_set, ub, ub_gap
 - `solver/src/io/layout` — write output JSON (%.12f) and parse it back for `--validate`
-- `solver/src/{place,opt}/README.md` — placeholders (tasks 5, 7)
+- `solver/src/place/deadline.hpp` — shared `Deadline` (steady_clock + cancel flag)
+- `solver/src/place/nfp` — `Kinds` (type × angle), NFP via staged Minkowski union, thread-safe lazy `NfpCache`
+- `solver/src/place/blf` — `Layout`, NFP bottom-left-fill with incremental strip regions, `assignSets`
+- `solver/src/place/portfolio` — 16 variants, per-variant N-search, `runPortfolio` (keeps strip layouts for phase 2)
+- `solver/src/opt/README.md` — placeholder (task 7)
 - `solver/tests/test_main.cpp` — C++ unit tests (`nest_tests`), grouped by module
 - `tools/tests/layout_gen.py`, `tools/tests/test_cpp_validator.py` — random layouts; C++ validator vs checker.py agreement
 - `solver/third_party/Clipper2/` — Clipper2 1.5.4 include/src + LICENSE
