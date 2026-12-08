@@ -29,7 +29,7 @@ Kiểm: `python -m pytest tools/tests` xanh; data-report có số liệu đủ 1
 Khảo sát nesting 2D xoay tự do (BLF, NFP/orbital, Minkowski, GLS overlap-minimization kiểu sparrow/jagua-rs, cách xếp theo cặp 0°/180°) và đối chiếu với đặc thù dữ liệu (rập quần, 52–75 đỉnh, tấm dài 6000). Prototype nhanh bằng Python/shapely trên vài file để đo: tỉ lệ dùng vải đạt được với tập góc khác nhau, chi phí kiểm tra va chạm. Viết `docs/ALGO.md`: thuật toán chọn, cấu trúc dữ liệu, tập góc, ngân sách thời gian, rủi ro, và brief chính xác cho task 4/5/7. Ghi tài liệu tham khảo (dùng cho S1 mục B1, B4).
 Kiểm: orchestrator duyệt ALGO.md; có bảng số đo prototype.
 
-## 4. Lõi hình học + validator C++ — Careful — [ ]
+## 4. Lõi hình học + validator C++ — Careful — [x]
 Theo `docs/ALGO.md`. Đa giác/tròn, xoay, offset an toàn (SPEC §5), broad-phase + narrow-phase, khoảng cách chính xác, validator chặt hơn checker. Unit test C++ (doctest hoặc tự viết, không thêm dependency lớn).
 Kiểm: test xanh; validator C++ và `tools/checker.py` cho cùng kết quả trên ≥ 200 bố cục ngẫu nhiên (có ca sát 1 mm).
 

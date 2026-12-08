@@ -37,6 +37,13 @@ interior-disjoint and lie inside the sheet grown by 0.5 mm on every side. So
 `ub_gap = ⌊(L+1)(W+1) / Σ q·(A + 0.5·perimeter + π·0.25)⌋` is a valid upper bound and the solver
 stops when it reaches it. Inflation costs 1.04–2.88 % of A_set (mean 1.61 %).
 
+**Orchestrator correction.** `A + 0.5·perimeter + π·0.25` (Steiner) is exact only for convex
+pieces; at reflex corners the true 0.5 mm offset has *less* area, so this formula can make
+`ub_gap` too small and stop the solver below a feasible n. In the solver, compute the inflated
+area per type from a Clipper2 **round** offset by 0.5 mm (its inscribed arcs give a lower bound
+on the true offset area), use that in `ub_gap`, and never let `ub_gap` exceed `ub`. The Steiner
+version in `tools/bench.py` is only a reporting metric.
+
 ## 2. Geometry model and tolerances (refines SPEC §5)
 
 Units are mm, in double precision. Clipper2 works on int64 with scale `K = 1e4` (0.1 µm).

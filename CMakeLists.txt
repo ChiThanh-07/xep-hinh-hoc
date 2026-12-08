@@ -32,15 +32,30 @@ target_include_directories(nlohmann_json SYSTEM INTERFACE ${TP}/nlohmann_json)
 set(STATIC_RT -static-libstdc++ -static-libgcc)
 get_filename_component(MINGW_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
 
+# Geometry core, collision, validator, problem I/O (task 4); linked by nest and nest_tests.
+add_library(nestcore STATIC
+  solver/src/geom/polygon.cpp
+  solver/src/geom/offset.cpp
+  solver/src/geom/poles.cpp
+  solver/src/collide/collide.cpp
+  solver/src/collide/grid.cpp
+  solver/src/io/problem.cpp
+  solver/src/io/layout.cpp
+  solver/src/validate/validate.cpp)
+target_include_directories(nestcore PUBLIC solver/src)
+target_compile_definitions(nestcore PUBLIC _USE_MATH_DEFINES)
+target_compile_options(nestcore PRIVATE -Wall -Wextra)
+target_link_libraries(nestcore PUBLIC nlohmann_json clipper2)
+
 add_executable(nest solver/src/main.cpp)
-target_include_directories(nest PRIVATE solver/src)
-target_compile_definitions(nest PRIVATE _USE_MATH_DEFINES)
 target_compile_options(nest PRIVATE -Wall -Wextra)
-target_link_libraries(nest PRIVATE nlohmann_json clipper2)
+target_link_libraries(nest PRIVATE nestcore)
 target_link_options(nest PRIVATE ${STATIC_RT})
 
 add_executable(nest_tests solver/tests/test_main.cpp)
+target_compile_definitions(nest_tests PRIVATE NEST_ROOT="${CMAKE_SOURCE_DIR}")
 target_compile_options(nest_tests PRIVATE -Wall -Wextra)
+target_link_libraries(nest_tests PRIVATE nestcore)
 target_link_options(nest_tests PRIVATE ${STATIC_RT})
 
 add_custom_command(TARGET nest POST_BUILD
