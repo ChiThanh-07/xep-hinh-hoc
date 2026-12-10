@@ -14,3 +14,6 @@ __pycache__/
 .venv/
 node_modules/
 .DS_Store
+# IDE và cấu hình Claude Code riêng từng máy
+.idea/
+.claude/

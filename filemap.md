@@ -10,6 +10,7 @@
 - `docs/img/` — example layout SVGs rendered by `tools/viz.py` for `docs/results.md`
 - `docs/proposal/S1.md` — draft of the registration proposal (task 9)
 - `docs/AI_USAGE.md` — AI tool usage declaration log
+- `design/DESIGN.md` — Vercel Geist design tokens + guidelines (third-party, light theme); source of truth for UI
 - `THIRD_PARTY.md` — third-party code and licences
 - `solver/` — C++ core (src/geom, src/collide, src/place, src/opt, src/validate, src/io, third_party)
 - `tools/` — Python checker, stats, bench, viz, tests
