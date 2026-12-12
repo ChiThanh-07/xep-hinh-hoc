@@ -28,6 +28,7 @@ import json
 import math
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -1017,10 +1018,32 @@ def make_server(host: str = "127.0.0.1", port: int = 8765, solver: str = DEFAULT
     return httpd, app
 
 
+def lan_ipv4() -> list[str]:
+    """IPv4 addresses of this machine other than loopback (no network traffic)."""
+    try:
+        ips = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        return []
+    return sorted({ip for ip in ips if not ip.startswith("127.")})
+
+
+def page_urls(host: str, port: int, lan: list[str] | None = None) -> tuple[str, list[str]]:
+    """(URL to open on this machine, URLs other machines can use).
+
+    A wildcard bind (0.0.0.0 / ::) is not an address a browser can open, so this machine
+    gets 127.0.0.1 and other machines get one URL per LAN address.
+    """
+    if host in ("0.0.0.0", "::", ""):
+        return f"http://127.0.0.1:{port}/", [f"http://{ip}:{port}/" for ip in (lan if lan is not None else lan_ipv4())]
+    local = f"http://[{host}]:{port}/" if ":" in host else f"http://{host}:{port}/"
+    return local, ([] if host.startswith("127.") or host in ("localhost", "::1") else [local])
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Local test bench UI for the nesting solver.")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="127.0.0.1 = this machine only (default); 0.0.0.0 = also other machines on the LAN")
     ap.add_argument("--solver", default=DEFAULT_SOLVER, help="solver executable (.py runs with python)")
     ap.add_argument("--runs-dir", default=DEFAULT_RUNS, help="job dirs go here (default runs/ui)")
     ap.add_argument("--open", action="store_true", help="open the page in the default browser")
@@ -1029,10 +1052,14 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     httpd, app = make_server(a.host, a.port, a.solver, a.runs_dir, grace=a.grace)
     atexit.register(app.shutdown)
-    host, port = httpd.server_address[:2]
-    url = f"http://{host}:{port}/"
+    port = httpd.server_address[1]
+    url, shared = page_urls(a.host, port)
     found = "" if os.path.isfile(app.solver) else "  (NOT FOUND: build it with scripts/build.ps1)"
-    print(f"test bench: {url}\n  solver {app.solver}{found}\n  runs   {app.runs_dir}\n"
+    print(f"test bench: {url}", flush=True)
+    if shared:
+        print("  other machines on this network: " + "  ".join(shared) +
+              "\n  (anyone who can reach these can upload files and run the solver here)", flush=True)
+    print(f"  solver {app.solver}{found}\n  runs   {app.runs_dir}\n"
           "  Ctrl+C stops the server and kills running solvers", flush=True)
     if a.open:
         import webbrowser

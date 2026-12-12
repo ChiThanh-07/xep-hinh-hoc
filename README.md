@@ -54,6 +54,17 @@ The training data goes in `data/raw/train/` (not in the repo).
 python tools/ui/server.py --open      # http://127.0.0.1:8765
 ```
 
+Each team member runs it on their own machine (the solver uses most CPU cores, so runs on one
+shared machine slow each other down and distort the timings):
+
+1. Clone the repo and put the training files in `data/raw/train/`.
+2. Build the solver (see Build above) and `pip install -r tools/requirements.txt`.
+3. `python tools/ui/server.py --open`.
+
+The server listens on 127.0.0.1 only. `--host 0.0.0.0` also lets other machines on the same network
+in (it prints their URLs); it has no login, so anyone who reaches it can upload files and run the
+solver on your machine. Use it on a trusted home or team network only, never on public Wi-Fi.
+
 Drop input files (or a whole folder), pick the time per file and how many run in parallel, then
 watch the pipeline, each solver process (Phase 1 / Phase 2, n0 → n) and the event log live. Every
 output is checked with `tools/checker.py`; open a row to see the layout next to its input and output

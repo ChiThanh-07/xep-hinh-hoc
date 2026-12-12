@@ -452,3 +452,15 @@ def test_static_and_path_traversal(make, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "STATIC_DIR", str(tmp_path / "missing"))
     code, ctype, body = c.raw("GET", "/")
     assert code == 404 and ctype.startswith("text/plain") and b"index.html" in body
+
+
+def test_page_urls_wildcard_and_local():
+    # wildcard bind: open 127.0.0.1 here, give LAN URLs to other machines
+    local, shared = server.page_urls("0.0.0.0", 8765, lan=["192.168.1.219", "10.0.0.5"])
+    assert local == "http://127.0.0.1:8765/"
+    assert shared == ["http://192.168.1.219:8765/", "http://10.0.0.5:8765/"]
+    # default loopback bind: nothing is shared
+    assert server.page_urls("127.0.0.1", 8765) == ("http://127.0.0.1:8765/", [])
+    # a specific LAN address is both the local and the shared URL
+    assert server.page_urls("192.168.1.219", 80) == ("http://192.168.1.219:80/", ["http://192.168.1.219:80/"])
+    assert all(not ip.startswith("127.") for ip in server.lan_ipv4())
