@@ -75,6 +75,7 @@ JSON. Runs are stored in `runs/ui/`. Spec: `docs/UI.md`; design tokens: `design/
 - [docs/SPEC.md](docs/SPEC.md) — problem and architecture (Vietnamese)
 - [docs/ALGO.md](docs/ALGO.md) — algorithm: safe offset for the gap, NFP bottom-left-fill portfolio, strip-shrink + guided local search
 - [docs/results.md](docs/results.md) — benchmark on 1000 files
+- [docs/REFERENCES.md](docs/REFERENCES.md) — papers and software the solver builds on, with DOI links
 - [docs/UI.md](docs/UI.md) — test bench UI: runner, API, page design
 - [filemap.md](filemap.md) — file index
 
