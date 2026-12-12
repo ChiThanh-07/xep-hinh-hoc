@@ -276,10 +276,11 @@
 
   function addFiles(list, label) {
     let added = 0;
+    let dup = 0;
     for (const f of list) {
       if (!f || !/\.json$/i.test(f.name)) continue;
       const key = (f.webkitRelativePath || f.name) + "|" + f.size + "|" + f.lastModified;
-      if (S.fileKeys.has(key)) continue;
+      if (S.fileKeys.has(key)) { dup++; continue; }
       S.fileKeys.add(key);
       S.files.push(f);
       added++;
@@ -287,13 +288,22 @@
     if (label && !S.label) S.label = label;
     S.files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     $("upload-error").hidden = true;
-    if (!added && list.length) showUploadError("No .json files found. Choose .json input files or a folder that contains them.");
+    if (!added && dup) showUploadNote(plural(dup, "file is", "files are") + " already added. Nothing new to add.");
+    else if (!added && list.length) showUploadError("No .json files found. Choose .json input files or a folder that contains them.");
     updateUploadCard();
   }
 
   function showUploadError(msg) {
     const p = $("upload-error");
+    p.classList.remove("is-note");
     p.textContent = "✕ " + msg;
+    p.hidden = false;
+  }
+
+  function showUploadNote(msg) {
+    const p = $("upload-error");
+    p.classList.add("is-note");
+    p.textContent = msg;
     p.hidden = false;
   }
 
