@@ -1,4 +1,4 @@
-// nest <input.json> <output.json> [--time S=60] [--seed K=1] [--threads T=hw] [--phase1-only]
+// nest <input.json> <output.json> [--time S=100] [--seed K=1] [--threads T=hw] [--phase1-only]
 //      [--iters N] [--free-rot 0|1] [--stall S=0]
 // nest --validate <input.json> <layout.json>
 //
@@ -54,7 +54,7 @@ namespace {
 
 void usage() {
     std::cerr << "usage: nest <input.json> <output.json> [--time S] [--seed K] [--threads T] [--phase1-only]\n"
-                 "                 [--iters N] [--free-rot 0|1] [--stall S]\n"
+                 "                 [--iters N] [--free-rot 0|1] [--stall S] [--variants V]\n"
                  "       nest --validate <input.json> <layout.json>\n";
     std::exit(1);
 }
@@ -216,12 +216,13 @@ std::pair<double, int> stallFire(const opt::ImproveResult& r, int n0, double S) 
 int main(int argc, char** argv) {
     const Clock::time_point t0 = Clock::now();
     std::string inPath, outPath;
-    double timeLimit = 60.0;
+    double timeLimit = 100.0;
     long long seed = 1;
     int threads = 0;
     long long iters = 0;
     int freeRot = 0;
     double stall = 0.0;
+    int variants = place::kNumVariants;
     bool validateMode = false, phase1Only = false;
     opt::Params p2params;
     for (int i = 1; i < argc; ++i) {
@@ -237,6 +238,7 @@ int main(int argc, char** argv) {
             else if (a == "--iters") iters = std::stoll(next());
             else if (a == "--free-rot") freeRot = std::stoi(next());
             else if (a == "--stall") stall = std::stod(next());
+            else if (a == "--variants") variants = std::stoi(next());   // study (ALGO §14): phase-1 portfolio size
             else if (a == "--param") {   // tuning: opt::Params field, e.g. --param nMaxExplore=50
                 const std::string kv = next();
                 if (!opt::setParam(p2params, kv)) fail("bad --param " + kv);
@@ -314,7 +316,8 @@ int main(int argc, char** argv) {
         place::NfpCache cache(kinds);
         const place::Deadline p1 = place::Deadline::at(t0 + secs(phase1Cap));
         const auto tp = Clock::now();
-        place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1);
+        place::PortfolioResult res = place::runPortfolio(pr, cache, threads, static_cast<uint64_t>(seed), p1,
+                                                            std::max(1, variants));
         const double p1s = std::chrono::duration<double>(Clock::now() - tp).count();
 
         int ran = 0, cut = 0;

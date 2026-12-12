@@ -30,7 +30,7 @@ Output: `build/nest.exe`, `build/nest_tests.exe`. With MinGW, keep `libwinpthrea
 build/nest.exe <input.json> <output.json> [--time S] [--seed K] [--threads T]
 ```
 
-- `--time` (default 60 s): wall-clock budget; the output file always holds the last validated layout.
+- `--time` (default 100 s): wall-clock budget; the output file always holds the last validated layout.
 - `--threads` (default: hardware threads, max 16); `--threads 1 --iters N --seed K` gives byte-identical output.
 - `--phase1-only`: constructive placement only (a few seconds).
 - `build/nest.exe --validate <input.json> <layout.json>`: run the internal validator.

@@ -40,6 +40,14 @@ struct Params {
     int maxSepIters = 0;       // separate(): give up after this many GLS iterations (0: no cap)
     double shareTol = 0.001;   // > 0: a worker whose best length exceeds the global best of the same N by more
                                // than this fraction continues from the global best layout (0: independent workers)
+    // Study prototypes (ALGO §14), default off.
+    double restartStall = 0.0; // > 0: when the best length of the current N has not improved by >= 0.05 % for
+                               // this many seconds, every worker restarts N from a new start layout (an epoch)
+    int restartMode = 0;       // restart start: 0 = next phase-1 strips of n0+1 by length, else the incumbent
+                               // with one set re-appended (new seed); 1 = a fresh BLF of all N sets
+                               // (variant (k + epoch*T) mod 16, new seed)
+    int appendStart = 0;       // > 0: the last appendStart workers start N = n0+1 from the incumbent with one set
+                               // appended (see appendBack) instead of a phase-1 strip
 };
 
 // Set one Params field from "name=value" (tuning flag --param). False on an unknown name or value.

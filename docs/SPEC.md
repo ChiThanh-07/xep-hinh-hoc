@@ -15,7 +15,7 @@ Nguồn: `02 - Đề thi IT Hackathon 2026.docx`, `03 - Thể lệ IT Hackathon.
 ## 2. Mục tiêu & phi mục tiêu
 
 Mục tiêu vòng loại:
-1. Solver C++ luôn ra lời giải **hợp lệ** (validator nội bộ chặt hơn checker), n càng gần cận trên càng tốt, ≤ 60 s mặc định.
+1. Solver C++ luôn ra lời giải **hợp lệ** (validator nội bộ chặt hơn checker), n càng gần cận trên càng tốt, ≤ 100 s mặc định.
 2. Bộ công cụ Python: checker tái hiện đúng đề, thống kê dataset, benchmark hàng loạt, vẽ SVG.
 3. Thuyết minh Mẫu S1 có số liệu thật (mục B3).
 
@@ -70,7 +70,7 @@ docs/              SPEC, PLAN, ALGO (do task 3 viết), báo cáo số liệu, t
 ## 8. Định nghĩa "xong" cho vòng loại
 
 - 100 % lời giải hợp lệ theo `tools/checker.py` trên toàn bộ 1000 file.
-- Mỗi file ≤ 60 s (mặc định) trên máy dev, không bao giờ > 110 s.
+- Mỗi file ≤ 100 s (mặc định) trên máy dev, không bao giờ > 110 s.
 - Báo cáo `docs/results.md`: phân bố n/UB, tỉ lệ dùng vải trung bình, thời gian.
 - Thuyết minh S1 hoàn chỉnh phần kỹ thuật (B1–B6), nhóm tự điền thông tin cá nhân.
 

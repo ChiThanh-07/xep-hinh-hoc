@@ -163,11 +163,64 @@ def test_bench_compare(fake_setup, capsys):
                 "--compare", str(prev), "--", "--src", str(FIX / "example_output_n2.json")])
     out = capsys.readouterr().out
     assert "gained 1, lost 1, same 1" in out
-    assert "LOST c_bad.json: 1 -> 0" in out
+    # old CSV without WA / A_set: WA recomputed as L*W - n*A_set from this run's rows
+    a_set = 9600 + math.pi * 2500
+    assert "better 1, worse 1, same 1" in out
+    assert f"WORSE c_bad.json: n 1 -> 0, dWA {a_set:+.1f}" in out
+    assert f"BEST  a_good.json: n 1 -> 2, dWA {-a_set:+.1f}" in out
     rows = [dict(r, n=int(r["n"])) for r in _read_csv(_run_dirs(runs)[0])]
     c = bench.compare(rows, str(prev))
     assert [g[0] for g in c["gained"]] == ["a_good.json"]
     assert [x[0] for x in c["lost"]] == ["c_bad.json"]
+    assert c["WA_delta"] == pytest.approx(0.0, abs=1e-6)  # +1 set and -1 set of the same size
+    assert c["WA_before"] == pytest.approx(3 * 9e6 - 4 * a_set)
+    assert not c["WA_missing"]
+
+
+def test_bench_compare_wa_column(fake_setup):
+    """A previous CSV with a WA column: per-file WA deltas, tie tolerance, ranking."""
+    tmp, fake, data = fake_setup
+    runs = tmp / "runs"
+    files = [str(data / f) for f in ("a_good.json", "b_good.json", "c_bad.json")]
+    bench.main(["--files", *files, "--solver", str(fake), "--runs-dir", str(runs),
+                "--", "--src", str(FIX / "example_output_n2.json")])
+    rows = _read_csv(_run_dirs(runs)[0])
+    wa = {r["file"]: float(r["WA"]) for r in rows}
+    assert rows[0]["sheet_area"] and float(rows[0]["sheet_area"]) == 9e6
+    prev = tmp / "prev.csv"
+    # a_good: was 500 worse (now better); b_good: within 0.005 (tie); c_bad: was 100 better (now worse)
+    prev.write_text("file,n,valid,WA\n"
+                    f"a_good.json,2,True,{wa['a_good.json'] + 500}\n"
+                    f"b_good.json,2,True,{wa['b_good.json'] - 0.005}\n"
+                    f"c_bad.json,0,True,{wa['c_bad.json'] - 100}\n")
+    c = bench.compare(rows, str(prev))
+    assert [x[0] for x in c["WA_better"]] == ["a_good.json"]
+    assert [x[0] for x in c["WA_same"]] == ["b_good.json"]
+    assert [(x[0], x[3]) for x in c["WA_worse"]] == [("c_bad.json", pytest.approx(100))]
+    assert c["WA_delta"] == pytest.approx(-500 + 0.005 + 100)
+    assert len(c["same"]) == 3 and c["delta_total"] == 0
+    text = bench.format_compare(c, str(prev))
+    assert "better 1, worse 1, same 1" in text and "WORSE c_bad.json: n 0 -> 0, dWA +100.0" in text
+
+
+def test_row_wa_recompute():
+    """Invalid row -> WA = L*W; valid old row without WA -> L*W - n*A_set."""
+    ref = {"sheet_area": "9000000.0", "A_set": "1000"}
+    assert bench._row_wa({"n": "3", "valid": "False"}, ref) == 9e6
+    assert bench._row_wa({"n": "3"}, ref) == 9e6 - 3000
+    assert bench._row_wa({"n": "3", "WA": "123.5"}) == 123.5
+    assert bench._row_wa({"n": "3"}) is None
+
+
+def test_summary_wa_headline():
+    rows = [{"file": "x", "n": 1, "valid": True, "WA": 4e6, "utilization": 0.5, "time_s": 1.0,
+             "timeout": False, "n_over_ub_gap": 0.5, "sheet_area": 9e6},
+            {"file": "y", "n": 0, "valid": False, "WA": 9e6, "utilization": 0.0, "time_s": 2.0,
+             "timeout": True, "n_over_ub_gap": 0.0, "sheet_area": 9e6}]
+    s = bench.summarize(rows)
+    assert s["total_WA"] == 13e6 and s["WA_pct"] == pytest.approx(100 * 13 / 18)
+    head = bench.format_summary(s).splitlines()[0]
+    assert head.lstrip().startswith("total WA") and "WA/sheet" in head
 
 
 def test_select_sample_deterministic(tmp_path):

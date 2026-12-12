@@ -25,12 +25,12 @@ bool setParam(Params& P, const std::string& kv) {
     } catch (const std::exception&) {
         return false;
     }
-    int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters};
-    const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters"};
+    int* ints[] = {&P.nDiv, &P.nFoc, &P.nRefine, &P.cdMaxEval, &P.kMax, &P.nMaxExplore, &P.nMaxFinal, &P.shrinkMode, &P.failMode, &P.maxContFails, &P.startSort, &P.startTop, &P.maxSepIters, &P.restartMode, &P.appendStart};
+    const char* inames[] = {"nDiv", "nFoc", "nRefine", "cdMaxEval", "kMax", "nMaxExplore", "nMaxFinal", "shrinkMode", "failMode", "maxContFails", "startSort", "startTop", "maxSepIters", "restartMode", "appendStart"};
     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; ++i)
         if (k == inames[i]) { *ints[i] = static_cast<int>(x); return true; }
-    double* dbl[] = {&P.mU, &P.mL, &P.mD, &P.eps, &P.r0, &P.rMin, &P.rMax, &P.focusFrac, &P.cdStep0, &P.cdMinStep, &P.appendBack, &P.shareTol, &P.impFrac};
-    const char* dnames[] = {"mU", "mL", "mD", "eps", "r0", "rMin", "rMax", "focusFrac", "cdStep0", "cdMinStep", "appendBack", "shareTol", "impFrac"};
+    double* dbl[] = {&P.mU, &P.mL, &P.mD, &P.eps, &P.r0, &P.rMin, &P.rMax, &P.focusFrac, &P.cdStep0, &P.cdMinStep, &P.appendBack, &P.shareTol, &P.impFrac, &P.restartStall};
+    const char* dnames[] = {"mU", "mL", "mD", "eps", "r0", "rMin", "rMax", "focusFrac", "cdStep0", "cdMinStep", "appendBack", "shareTol", "impFrac", "restartStall"};
     for (size_t i = 0; i < sizeof dbl / sizeof dbl[0]; ++i)
         if (k == dnames[i]) { *dbl[i] = x; return true; }
     if (k == "freeRot") { P.freeRot = x != 0; return true; }

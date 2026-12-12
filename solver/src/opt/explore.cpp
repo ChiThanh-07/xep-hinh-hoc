@@ -191,6 +191,9 @@ struct Shared {
     std::vector<double> progress;
     bool stalled = false;
     std::string error;
+    // restartStall (study prototype, ALGO §14): epoch counter; every worker restarts when it changes
+    std::atomic<int> epoch{0};
+    std::atomic<long long> epochStartNs{0};
 };
 
 long long nsSince(Clock::time_point t0) {
@@ -244,6 +247,26 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
         return false;
     };
 
+    // restartStall: true when this worker's epoch is over (another worker started a new one, or the
+    // best length of N has not improved for restartStall s, and this call starts the new epoch).
+    auto restartCheck = [&](int myEpoch, int N) {
+        if (!(cfg.params.restartStall > 0.0)) return false;
+        if (sh.epoch.load(std::memory_order_relaxed) != myEpoch) return true;
+        const long long now = nsSince(cfg.t0);
+        const long long ref = std::max(sh.lastProgressNs.load(), sh.epochStartNs.load());
+        if (static_cast<double>(now - ref) * 1e-9 < cfg.params.restartStall) return false;
+        int e = myEpoch;
+        if (sh.epoch.compare_exchange_strong(e, myEpoch + 1)) {
+            sh.epochStartNs = now;
+            std::lock_guard<std::mutex> lk(sh.m);
+            sh.bestLen = std::numeric_limits<double>::infinity();
+            sh.shareN = -1;
+            if (cfg.verbose)
+                std::fprintf(stderr, "nest: phase2 restart epoch=%d N=%d at t=%.3f\n", myEpoch + 1, N, 1e-9 * now);
+        }
+        return true;
+    };
+
     auto worker = [&](int k) {
         const auto tw = Clock::now();
         WorkerStats& W = ws[k];
@@ -261,6 +284,7 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                 int policy = 0;
                 int v = k % place::kNumVariants;
                 bool fromStrip = false;
+                const int myEpoch = sh.epoch.load();   // > 0 only with restartStall (study prototype)
                 if (cfg.params.startSort && N == n0 + 1) {
                     // phase-1 strips of n0 + 1 sets, shortest first; worker k takes rank k (or k mod startTop)
                     const int m = static_cast<int>(ranked.size());
@@ -268,7 +292,22 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                     if (S > 0 && (cfg.params.startTop > 0 || k < m)) v = ranked[k % S];
                     else v = -1;
                 }
-                if (N == n0 + 1 && v >= 0 && v < static_cast<int>(p1.variants.size())) {
+                if (myEpoch > 0) {
+                    // restart: mode 0 takes the next unused phase-1 strips of n0 + 1 (by length), else appends
+                    const int idx = myEpoch * T + k;
+                    v = (cfg.params.restartMode == 0 && idx < static_cast<int>(ranked.size())) ? ranked[idx] : -1;
+                    if (cfg.params.restartMode == 1) {
+                        place::BlfConfig bc = place::variantConfig((k + myEpoch * T) % place::kNumVariants, cfg.seed);
+                        bc.seed = mixSeed(cfg.seed, static_cast<uint64_t>(k) + 7919ULL * myEpoch, static_cast<uint64_t>(N));
+                        std::optional<place::Layout> G = place::blf(pr, cache, N, bc, nullptr, 0.0, cfg.dl);
+                        if (!G) break;   // deadline
+                        start = std::move(G->items);
+                        policy = bc.policy;
+                        fromStrip = true;
+                    }
+                }
+                if (cfg.params.appendStart > 0 && k >= T - cfg.params.appendStart) v = -1;   // study: append instead
+                if (!fromStrip && N == n0 + 1 && v >= 0 && v < static_cast<int>(p1.variants.size())) {
                     const auto& strips = p1.variants[v].res.strips;
                     auto it = strips.find(N);
                     if (it != strips.end()) {
@@ -286,9 +325,11 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                         policy = sh.incPolicy;
                     }
                     F.length = place::usedLength(pr, F.items);
-                    place::BlfConfig bc = place::variantConfig(k % place::kNumVariants, cfg.seed);
+                    place::BlfConfig bc = place::variantConfig((k + myEpoch * T) % place::kNumVariants, cfg.seed);
                     bc.policy = policy;
-                    bc.seed = k == 0 ? 0 : mixSeed(cfg.seed, static_cast<uint64_t>(k), static_cast<uint64_t>(N));
+                    bc.seed = k == 0 && myEpoch == 0
+                                  ? 0
+                                  : mixSeed(cfg.seed, static_cast<uint64_t>(k) + 7919ULL * myEpoch, static_cast<uint64_t>(N));
                     const double x0 = cfg.params.appendBack < 0 ? (F.items.empty() ? 0.0 : F.length + 1.002)
                                                                 : std::max(0.0, F.length - cfg.params.appendBack);
                     std::optional<place::Layout> G = place::blf(pr, cache, 1, bc, &F, x0, cfg.dl);
@@ -300,14 +341,17 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                 Control ctl;
                 ctl.dl = cfg.dl;
                 ctl.iters = cfg.iters > 0 ? &itersLeft : nullptr;
-                ctl.abort = [&]() { return sh.stop.load(std::memory_order_relaxed) || sh.solvedN.load() >= N || stallCheck(); };
+                ctl.abort = [&]() {
+                    return sh.stop.load(std::memory_order_relaxed) || sh.solvedN.load() >= N || stallCheck() ||
+                           restartCheck(myEpoch, N);
+                };
                 ExploreHooks hooks;
                 hooks.debug = std::getenv("NEST_DEBUG") ? k : -1;
                 double myBest = std::numeric_limits<double>::infinity();   // this worker's best length for N
                 hooks.onFeasible = [&](const State& cur, double len) {
                     myBest = std::min(myBest, len);
                     std::lock_guard<std::mutex> lk(sh.m);
-                    if (sh.solvedN.load() + 1 != N) return;
+                    if (sh.solvedN.load() + 1 != N || sh.epoch.load() != myEpoch) return;
                     if (len < sh.bestLen && cfg.params.shareTol > 0) {
                         sh.shareN = N;
                         sh.shareLay = cur.placements();
@@ -332,7 +376,9 @@ ImproveResult improve(const io::Problem& pr, place::NfpCache& cache, const place
                 if (cfg.params.shareTol > 0)
                     hooks.adopt = [&](std::vector<validate::Placement>& lay, int& pol, double& len) {
                         std::lock_guard<std::mutex> lk(sh.m);
-                        if (sh.shareN != N || !(sh.bestLen < len * (1.0 - cfg.params.shareTol))) return false;
+                        if (sh.shareN != N || sh.epoch.load() != myEpoch ||
+                            !(sh.bestLen < len * (1.0 - cfg.params.shareTol)))
+                            return false;
                         lay = sh.shareLay;
                         pol = sh.sharePolicy;
                         len = sh.bestLen;

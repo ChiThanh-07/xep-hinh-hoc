@@ -39,9 +39,9 @@
 - `tools/checker.py` — contest checker (rigid fit, sheet bounds, 1 mm gap via STRtree + GEOS distance, set completeness); CLI + `check(input, output)`
 - `tools/stats.py` — dataset statistics over `data/raw/train` → `docs/data-report.md`
 - `tools/tests/test_checker.py` — pytest suite for the checker (statement examples, failure cases, large real-piece layouts, runtime)
-- `tools/bench.py` — run the solver over many files (parallel, timeout), validate with checker, CSV + summary in `runs/<ts>_<label>/`, `--compare` against an earlier run
+- `tools/bench.py` — run the solver over many files (parallel, timeout), validate with checker, CSV + summary (headline: total waste area WA, the contest metric) in `runs/<ts>_<label>/`, `--compare` against an earlier run (WA delta per file, n gained/lost)
 - `tools/viz.py` — layout → SVG (y flipped, colour per set, violations in red), `--html` demo page
-- `tools/tests/test_bench_viz.py` — tests for bench/viz (fake solver, timeout, compare)
+- `tools/tests/test_bench_viz.py` — tests for bench/viz (fake solver, timeout, compare incl. WA deltas and old-CSV compatibility)
 - `docs/UI.md` — test bench UI spec: runner, API, page design
 - `tools/ui/server.py` — test bench UI backend: stdlib HTTP server, job store in `runs/ui/`, solver runner with live stderr parse, JSON API, static page
 - `tools/ui/static/` — test bench page (index.html, app.css tokens from design/DESIGN.md, app.js)
@@ -50,6 +50,8 @@
 - `tools/tests/fixtures/` — statement example input and n=1 / n=2 outputs
 - `tools/tests/` — pytest tests (`test_checker.py`, `test_placeholder.py`)
 - `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.
+- `research/imp_logs.py`, `imp_compare.py`, `imp_time.py` — improvement study (ALGO §14): solver-log timelines, run comparison by total WA, sets published after a time cut
+- `research/imp_pairs.py`, `imp_blocks.py` (+ `imp_pairs.csv/.out`, `imp_blocks_*.csv/.out`) — ALGO §14 candidate A: pair-block densities and Python BLF with pair blocks / perturbed orders
 - `.gitattributes` — LF everywhere, CRLF for `.ps1`
 - `data/raw/` — training dataset (gitignored)
 - `out/`, `runs/` — solver outputs and bench runs (gitignored)

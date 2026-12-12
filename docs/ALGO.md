@@ -103,7 +103,7 @@ Implementation: O(n²) per step is fine (n ≤ 256, run once per type).
 * The checker allows 1 − 1e-6 and [−1e-6, L+1e-6]. Printing with 12 decimals moves coordinates by
   ≤ 5e-13, and the checker's rigid fit by ~1e-10, both negligible against our margins.
 
-## 3. Pipeline and time budget (default `--time 60`, 16 threads)
+## 3. Pipeline and time budget (default `--time 100`, 16 threads)
 
 ```
 read JSON ─► preprocess types ─► PHASE 1: BLF portfolio ─► PHASE 2: shrink+GLS for N=best+1,+2… ─► validate ─► write
@@ -367,7 +367,7 @@ In sets: about +1 on the median file (one set = 4.7 % of the sheet), +1 to +2 on
 | Validator finds a violation | Drop sets (n−1), keep the earlier validated incumbent; the bug is logged. |
 | Hidden tests: circles, 256-vertex outlines, 30 types | Circles are 32-gons in search and analytic in the validator. Simplification keeps vertex counts low. Every policy has ≤ 4 angles per type, so one policy needs at most (4·30)² = 14 400 NFPs, built lazily (~0.2 ms each in C++), and only the pairs that actually meet. |
 | Rotated hidden outlines | The input orientation is the strongest prior on training data. If the hidden outlines are randomly rotated, only the geometric variants (hull4, mbr4) stay meaningful, and they are measured ~5 % worse (n/ub_gap 0.744 against 0.800). Phase 2, especially with `--free-rot`, should recover part of that. Keep the two geometric variants in the portfolio. |
-| Unknown timing method / slower judge machine | `--threads` and `--time` flags; the watchdog keeps an answer ready; default 60 s ≪ 120 s. |
+| Unknown timing method / slower judge machine | `--threads` and `--time` flags; the watchdog keeps an answer ready; default 100 s, 20 s under the limit. |
 | Phase 2 not ready in time | Phase 1 alone is a complete, validated solver (task 5 DoD). |
 
 ## 9. Implementation briefs
@@ -657,3 +657,281 @@ n0 + 1: < 1 %: 14/15, 1–2 %: 10/18, 2–3 %: 14/16, 3–5 %: 9/24, 5–10 %: 4
 the unsolved N = n + 1 the best strip is still 4.0 % (median 3.5 %) over L at the end. No file
 reaches ub_gap. Stall what-if on this run (the §11.2 sample): `--stall 10` −6 sets, `15` −5,
 `20` −2 (562, 875), confirming the default off.
+
+## 14. Improvement study (2026-12-12)
+
+Question: which of four candidate improvements (A pair/row blocks in phase 1, B phase-2 restarts,
+C inserting the next set into holes, D a longer time budget), plus one found on the way (E, more
+start diversity), raise the contest score, the **sum of WA = L·W − n·A_set over files**. Raw numbers, run directories and scripts: `research/results.md` §9.
+
+### 14.1 Method
+
+* Sample 1: the §13.2 tuning sample (`--sample 50 --sample-seed 11 --jobs 4 -- --threads 4 --time
+  20`). Sample 2: the ten weakest files of `docs/results.md`. Fresh samples `--sample-seed 12` and
+  `13` (50 files each) to confirm E. Reference: `full1000` (60 s, 4 threads, every training file)
+  and `stall60` (60 s, tuning sample). About 3.5 h of bench wall clock in all.
+* Every run is judged by total WA from `results.csv`, plus sets, gained files and the final
+  excess (best strip length for the first unsolved N / 6000 − 1). Every output passed
+  `tools/checker.py` (bench validates every file): 0 invalid in every run.
+* Noise: five 20 s runs with default flags gave 936–939 sets and total WA 9.749e7–9.855e7 (spread
+  1.1e6, about two sets of a mean file); two 60 s runs gave 942 and 945 sets (WA spread 7.5e5). A
+  change must beat the whole band, repeatedly and on fresh files, to count.
+* Prototypes default off: `--param restartStall=S`, `restartMode=0|1`, `appendStart=K`
+  (`opt::Params`), `--variants V` (main; default 16). With default flags the outputs are
+  byte-identical to HEAD (`--threads 1 --iters` runs, `cmp`).
+
+### 14.2 What the score is made of (full1000)
+
+| A_set quartile (250 files each) | share of total WA | mean n | WA of one set | phase-2 sets | median next0 excess | median idle at end |
+|---|---|---|---|---|---|---|
+| 0.20–0.30 M mm² | 22.6 % | 29.2 | 0.25 M | 154 | 2.0 % | 42.9 s |
+| 0.30–0.42 M | 24.4 % | 20.0 | 0.36 M | 141 | 2.5 % | 37.8 s |
+| 0.42–0.57 M | 25.2 % | 14.7 | 0.49 M | 129 | 3.5 % | 37.9 s |
+| 0.57–1.35 M | 27.8 % | 9.6 | 0.75 M | 79 | 5.3 % | 32.5 s |
+
+1. **A set is worth A_set.** A set on a large-A file is worth 3× a set on a small-A file, and the
+   largest quartile carries the most WA and gains the fewest sets: its phase-1 strip for n0 + 1 is
+   5.3 % over L (median), more than phase 2 compresses (§13.5: ~2–2.5 %).
+2. **Phase 2 plateaus early.** For the unsolved N the last ≥ 0.05 % improvement comes a median
+   38 s before the end of a 57 s run (77 % of files idle > 20 s). Gains per 5 s window fall from
+   222 (0–5 s) to 54 (10–15 s), 20 (20–25 s), 6–7 (40–50 s) and 3–4 (50–57 s); the last 20 s of a
+   60 s run yield 25 sets per 1000 files (WA −1.26e7, 0.7 % of the total). Late gains lean to
+   large-A files: 29 of the 46 gains after 30 s and 10 of the 14 after 45 s are in the top half.
+3. Gains still follow next0 (§13.5): files with next0 < 1 % gain 86 %, 3–5 % 32 %, 5–10 % 13 %,
+   > 10 % 8 %.
+
+### 14.3 A — phase-1 blocks (pairs, rows): **don't**
+
+* Supply: every file has types with q ≥ 2 (71.8 % of types), and with N sets every type has ≥ N
+  copies, so pairs are always available. Near-rectangular types (area / AABB ≥ 0.95) are 23 % of
+  types but only **4.5 % of the set area** (narrow strips): rows of rectangles cannot move a
+  file's density by more than a fraction of that, and BLF already stacks rectangles tightly.
+* Density (`research/imp_pairs.py`, 11 593 types, shapes inflated by 0.5 mm so members keep the
+  gap): a 180° pair has a denser bounding box than its member (area-weighted 0.718 vs 0.700;
+  ≥ +0.08 on 10.5 % of the set area) but a **less** compact convex hull (0.849 vs 0.877, worse for
+  83 % of types). A pair removes bounding-box waste that BLF fills with other pieces anyway.
+* Phase-1 effect (`research/imp_blocks.py`, Python BLF in4/area/right at N = n0 + 1 on the 50
+  tuning files; pairs glued at the NFP vertex with the smallest pair box, as the task-3 prototype):
+  mean strip excess **4.66 %** without blocks, **5.59 %** pairing only types whose box gain is
+  ≥ 0.08 (better on 10 files, worse on 29), **8.61 %** pairing every type (6 / 44). This repeats
+  the task-3 result (−2 pp density with pairs, §0).
+* As an extra portfolio member a block variant is worth what any order perturbation is worth:
+  best-of(base, all-pairs) 4.28 % vs best-of(base, perturbed order) 4.11 % / 4.31 %; three block
+  variants 4.00 % vs three perturbed orders 3.97 % (A_set-weighted 4.56 % vs 4.52 %). Blocks bring
+  no structural gain, so the C++ composite machinery (pseudo-types, NFPs of unions, set assignment
+  through composites) is not worth building. The phase-1 n and next0 would not change beyond what
+  more variants give (see E below).
+
+### 14.4 B — phase-2 restarts: **don't** restart after a stall; start diversity instead (§14.7)
+
+* After a stall the current code keeps grinding: `explore()` never returns before N is solved;
+  failed shrinks (failMode 1) disrupt and retry at the same length, then r halves down to 0.1 %,
+  and share mode pulls every worker onto the shortest layout, so all workers work one layout.
+* Prototype `--param restartStall=S` (default 0): when the best length of N has not improved by
+  ≥ 0.05 % for S s, a new epoch starts and every worker restarts N from a new start —
+  `restartMode=0`: the next unused phase-1 strips of n0 + 1 by length (median 6 variants reach n0,
+  so a pool of ~6 strips), then the incumbent with a set re-appended by another variant/seed;
+  `restartMode=1`: a fresh BLF of all N sets (variant (k + epoch·T) mod 16, new seed). Share mode
+  is reset per epoch.
+* 20 s runs: `restartStall=5` mode 0: 936 sets (WA +7.2e5 vs base20a, 71 restarts), mode 1: 937
+  (+3.9e5). `startSort=1` (start from the 4 shortest n0 + 1 strips instead of variants 0–3): 938
+  (+0.9e5). All inside the default band (936–939 sets).
+* 60 s (`restartStall=15`, mode 0): 943 sets against the two 60 s references 945 / 942 (WA +2.2e5 /
+  −5.3e5); 91 restarts on all 50 files; 2 of its 24 gains came after a restart of the same N. One
+  file gained a set no reference run has (set_000463, A_set 674 k, 11 vs 10 / 10) and one lost a set
+  both have (set_000609, 22 vs 23 / 23). A restart rule restricted to large-excess (large-A)
+  files might be worth ~1 set per 50 files at best; resolving that needs a full 1000-file pair of
+  runs (2 × 4 h), and nothing measured here justifies it.
+* Why the epoch restart does not pay: it throws away the most compressed layout for a start 1–5 %
+  longer, and 24 % of the gains in full1000 came after a plateau > 5 s (13 % > 10 s) on the
+  incumbent layout, which a restart forfeits.
+* But **start diversity is real on single files**. set_000463 (A_set 674 k) reaches 11 sets in
+  every run that starts some workers from another layout (startSort, rs5m1, ins_as2, rs15_t60, and
+  both E runs below) and never in the 8 runs with default flags, including 60 s and 100 s;
+  set_000194 behaves the same way in three of them. With 4 threads the default always starts from
+  variants 0–3, so a file whose good start is elsewhere never gets it. In the aggregate these
+  wins are cancelled by noise-level losses elsewhere, except in the E configuration (§14.7), which
+  takes them without paying phase-2 time for restarts.
+
+### 14.5 C — inserting the next set into holes: **don't**
+
+* `--param appendBack=100000` makes the existing append BLF place the new set from x = 0 with all
+  existing pieces as obstacles (a genuine insertion into every hole, not T9's last 600 mm). It
+  only applies to the appended starts (every N > n0 + 1, and N = n0 + 1 for workers without a
+  strip); `appendStart=2` makes 2 of the 4 workers start N = n0 + 1 that way too.
+* 20 s runs: 937 sets each (WA +4.3e5 and +2.4e5 vs base20a), inside the noise band; T9
+  (`appendBack=600`) 935.
+* Mechanism, measured: the start length barely changes — over 18 common (file, N > n0 + 1) the
+  first logged length is 7.25 % over L when appending at the end and 7.21 % when inserting from
+  x = 0. A compressed layout's holes are too small for the new set's large pieces, which still end
+  up at the strip end; the small ones that do fit in holes are the ones GLS relocates anyway.
+* Ruin-and-recreate of a region was not built: it needs a region choice, removal and BLF
+  re-placement, and its effect would show up the same way (a shorter start for the new N). GLS
+  already relocates any colliding piece anywhere in the container (32 diverse samples per move),
+  which is a soft form of the same move, and the start length is not what limits the outcome (the
+  insertion start was no shorter than the append start, and T9's lower excess gave no sets).
+
+### 14.6 D — a longer time budget: **do** (`--time 100` default)
+
+* It reduces to "use more of the 120 s": files are independent runs, the WA of a file depends only
+  on its own n, and nothing in the solver couples files. A per-file rule ("more time when A_set is
+  large") buys nothing over giving every file the longer budget; it would only matter if run time
+  broke ties, and then a stall rule is the tool (§13.3).
+* Measured within one trajectory: up to 57.5 s a `--time 100` run is the same random process as a
+  `--time 60` run (the phase-1 cap is 12 s in both, and the deadline is only ever checked for
+  expiry), so every N published after 57.5 s is a set the 60 s run cannot have. Tuning sample at
+  100 s (`s14_t100`): **2 sets after 57.5 s** (set_000609 at 62.4 s, set_000644 at 57.6 s), WA
+  −5.3e5 (−0.55 % of the sample's WA); the unsolved N's excess fell from 3.56 % at 57.5 s to
+  3.27 % at 97.5 s (21 of 50 files still improving). Weak ten at 100 s: 0 sets after 57.5 s
+  (excess 4.11 % in the 60 s run → 3.34 % at 100 s; the six that never gain have next0 5–10 %
+  over L, out of reach). Totals against the 60 s references are inside the noise: sample 946 vs
+  945 / 942 sets; weak ten 103 vs 104 / 102.
+* Extrapolation from full1000 (gains per 5 s fall by about half every 10 s; 20 gains in
+  40–57.5 s): 12–40 more sets per 1000 files from 60 → 100 s, mostly on mid/large A_set (late
+  gains are 63 % top-half), i.e. **WA −0.6e7 to −2e7, 0.3–1.1 % of the total** (phase 2 as a whole
+  is −2.1e8). The sample's 2 / 50 is at the top of that range (Poisson noise).
+* Timeout risk: wall time is controlled by the solver's own watchdog (steady clock from the start
+  of `main`): phase 2 stops at `time − 2.5 s`, the watchdog exits at `time − 0.25 s` with the last
+  validated layout. Max bench wall time at `--time 100`: 97.63 s over 60 runs (0 timeouts), i.e.
+  ~22 s under the 120 s limit. The remaining risks are the same as at 60 s, scaled: a judge that
+  counts CPU time over all threads (then 16 threads × 100 s fails, but so would 16 × 60 s), or a
+  judge clock that starts long before the process (container start-up > 20 s). If the organisers
+  confirm wall time, 105–110 s is also safe; if they are silent, 100 s keeps a 20 s margin.
+
+### 14.7 E (found on the way) — more start diversity: a larger phase-1 portfolio + `startSort`
+
+Since next0 decides gains (§13.5) and phase 2 idles for most of the run, a bigger phase-1 pool of
+starts looked like a cheap lever (in the Python control above one more perturbed variant lowers a
+single run's best-of excess by 0.4–0.6 pp). Prototype `--variants V` (default 16; variants 16+
+are perturbed copies of 0–7 with their own seeds); `--param startSort=1` (existing) makes worker k
+start from the k-th shortest phase-1 strip of n0 + 1 instead of variant k's.
+
+| run (20 s unless noted) | sample | sets | total WA | Σ n0 | next0 excess |
+|---|---|---|---|---|---|
+| defaults ×5 (base20a/b/c, T5, T5b) | tuning | 936–939 | 9.749e7–9.855e7 (mean 9.789e7) | 919 | 3.70 % |
+| `startSort=1` | tuning | 938 | 9.758e7 | 919 | 3.70 % |
+| `--variants 32` | tuning | 935 | 9.877e7 | 921 | 3.67 % |
+| `--variants 32 --param startSort=1` ×2 | tuning | 939 / 939 | 9.708e7 / 9.709e7 | 921 | 3.67 % |
+| defaults | seed 12 | 964 | 9.440e7 | — | — |
+| `--variants 32 --param startSort=1` | seed 12 | 964 | 9.428e7 | — | — |
+| defaults ×2 (stall60, full1000), 60 s | tuning | 945 / 942 | 9.474e7 / 9.549e7 | 919 | 3.70 % |
+| `--variants 32 --param startSort=1`, 60 s | tuning | 945 | 9.439e7 | 921 | 3.67 % |
+| defaults | seed 13 | 925 | 9.709e7 | — | — |
+| `--variants 32 --param startSort=1` | seed 13 | 925 | 9.698e7 | — | — |
+
+* 32 variants raise n0 on only 2 files (541, 551), which phase 2 reaches from 16 variants anyway,
+  and lower next0 by 0.03 pp: at best-of-16 the portfolio is saturated for n0. Phase 1 costs 1.4 s
+  more (median 2.4 → 3.8 s at 4 threads) and hits the 12 s cap on the largest files. Without
+  `startSort` the extra strips are never used and the run is simply shorter (935 sets).
+* With `startSort`, the larger pool feeds phase 2 different starts: both tuning-sample runs are
+  below all five default runs (p ≈ 1/21 that two runs are the two lowest of seven by chance),
+  driven by set_000463 (+1, A_set 674 k) and set_000194 (+1) in both runs. On the fresh seed-12
+  sample the same configuration is neutral (964 = 964 sets, WA −1.2e5). At 60 s on the tuning
+  sample it is again the lowest WA (945 sets, −3.5e5 / −1.1e6 vs the two default runs), again with
+  463 = 11 and 194 = 30. On the fresh seed-13 sample: neutral (925 = 925, WA −1.1e5).
+* Verdict: **needs a full-dataset A/B.** The tuning-sample gain (−4e5 to −8e5 WA per 50 files)
+  comes from two files that only ever gain from a non-default start; two fresh samples show
+  −1.2e5 and −1.1e5 (same sets), inside the noise. If real, the effect is ~−1e6 per 150 files,
+  i.e. up to ~−7e6 per 1000 (0.4 %), with no sign of a loss anywhere (no file lost a set that
+  every default run keeps). The switch itself is cheap (two defaults) and low risk; the A/B is
+  the expensive part (§14.10).
+
+### 14.8 Recommendation
+
+| rank | candidate | verdict | expected total-WA gain (per 1000 files) | effort | risk |
+|---|---|---|---|---|---|
+| 1 | D: `--time 100` default | **do** | −0.6e7 to −2e7 (0.3–1.1 %; 12–40 sets) | Light: one constant + docs | low: 20 s margin under 120 s; only a judge clock that differs from the process wall clock can bite |
+| 2 | E: start diversity (`--variants 32` + `startSort=1`) | needs a full-dataset A/B (default vs E, 1000 files at 20 s, ≈ 75 min each at 4 jobs) | 0 to −7e6 (0 to 0.4 %) | Light: two defaults + one seed rule | low: phase 1 +1.4 s median, capped at 12 s |
+| 3 | B: restart rule limited to large-excess files | needs a 1000-file A/B (≈ 2 × 4 h at 4 jobs) to resolve | ≤ ~1 set per 50 files if real (sign unknown: −3 to +1 sets in the four restart runs here) | Medium (prototype exists) | medium: restarts forfeit late gains after plateaus (24 % of gains) |
+| — | A: pair / row blocks | don't | ≤ 0 (single runs worse; as a variant ≡ a random perturbation) | Heavy (composites in NFP/BLF/set assignment) | high (new geometry paths) |
+| — | C: insert the next set into holes (incl. ruin-and-recreate) | don't | ≈ 0 (start length unchanged) | Medium | low |
+
+Recommended order: (1) implement D now (brief §14.9); (2) run the E A/B when a ~2.5 h bench
+slot is free and switch the two defaults if it is not worse in total WA (brief §14.10); (3) do not
+spend effort on A or C; keep B's restart prototype off (E captures the same start-diversity wins
+without forfeiting plateau gains).
+
+What the measurements point to beyond A–E: the binding constraint is phase 2's compression
+plateau (~2–2.5 % below the start, reached within ~20 s) on files whose next0 is 3–10 % over L —
+mostly large-A_set files, which carry 53 % of the WA. Starts (A, B, E) and insertion (C) do not move
+that plateau; a stronger compressor would.
+
+### 14.9 Implementation brief — D: default `--time 100` (Light)
+
+**Goal.** Use 100 of the 120 s per file. Expected gain: 12–40 sets per 1000 files, total WA −0.6e7
+to −2e7 (0.3–1.1 %), concentrated on mid/large-A_set files; never a loss by construction (the
+first 57.5 s are unchanged).
+
+**Files.**
+* `solver/src/main.cpp`: `double timeLimit = 60.0;` → `100.0`; header comment `[--time S=60]` →
+  `S=100`. Nothing else: the reserve (`min(2.5, max(0.3, 0.15·time))` = 2.5 s), the phase-1 cap
+  (12 s) and the watchdog margin (`min(0.25, 0.1·time)` = 0.25 s) already scale.
+* `README.md` (`--time` default 60 s → 100 s; the "≤ 58 s per file" headline stays true for the
+  stored results, add the new figure after a rerun), `docs/SPEC.md` §2 (goal line) and §8 DoD line
+  ("≤ 60 s (mặc định) … không bao giờ > 110 s" → ≤ 100 s mặc định, still never > 110 s),
+  `docs/ALGO.md` §3 heading and budget table ("default `--time 60`"), §8 risk row ("default 60 s
+  ≪ 120 s" → "default 100 s, 20 s under the limit").
+* `tools/bench.py` needs no change (its default `--timeout` is 130 s > 100 s + start-up). The UI
+  (`tools/ui`) passes `--time` explicitly; no change.
+
+**Do not change.** `--time S` stays the override, so the 20 s tuning runs and `--time 60`
+comparisons keep working. No per-file or per-A_set time rule.
+
+**Verify.**
+1. `powershell -File scripts/build.ps1`; `build/nest_tests.exe`; `python -m pytest tools/tests`.
+2. `python tools/bench.py --sample 50 --sample-seed 11 --jobs 4 --label t100default -- --threads 4`
+   (no `--time`): 100 % valid, 0 timeouts, max wall time ≤ 98.5 s; total sets ≥ the 60 s
+   references (945 / 942) minus noise, i.e. ≥ 942. Optionally `research/imp_time.py
+   runs/<t100default> 57.5` to count the sets published after 57.5 s (expected 0–4).
+3. One run with `--threads 16` (the production default on the 16-thread dev box) on 3 large files
+   (set_000115, set_000563, set_000987) to confirm max wall ≤ 98.5 s when every core is busy.
+
+### 14.10 Brief — E: A/B, then switch on start diversity (Light, after the A/B)
+
+**A/B first (no code).** `python tools/bench.py --all --jobs 4 --label abE0 --solver <binary with
+the prototype> -- --threads 4 --time 20` and the same with `--label abE1 ... --variants 32 --param
+startSort=1`; compare total WA (`bench.py --compare` or `research/imp_compare.py`). Switch only if
+abE1's total WA is lower and no more than ~5 files lose a set that abE0 has. ≈ 75 min per run.
+
+**Switch (if the A/B says so).**
+* `solver/src/place/portfolio.{hpp,cpp}`: keep the prototype's seed rule in `variantConfig` (k ≥ 16:
+  perturbed copy of variant k mod 8 with seed `mix64(seed·0x100000001B3 + k + 1)`; k < 16
+  unchanged); add `constexpr int kDefaultVariants = 32;` and use it as `runPortfolio`'s default.
+  `kNumVariants` (16) stays the worker → variant mapping in `opt::improve`.
+* `solver/src/main.cpp`: `int variants = place::kDefaultVariants;` (keep `--variants V`).
+* `solver/src/opt/state.hpp`: `int startSort = 1;` (keep `startTop = 0`: worker k takes the k-th
+  shortest n0 + 1 strip; workers beyond the strips append, as now).
+* Phase-1 budget unchanged (12 s cap; the work queue runs variants in index order, so a cut only
+  drops the extra variants). Update ALGO §4 (variant table: 16–31) and §5.6/§5.7 (start choice).
+* Verify: unit tests; `--threads 1 --iters` determinism (outputs change, but must be identical
+  between two runs); bench on the tuning sample at 20 s and 60 s: total WA ≤ the default band
+  (20 s: ≤ 9.79e7; 60 s: ≤ 9.47e7), 0 invalid; phase-1 time median ≤ 4 s at 4 threads.
+
+### 14.11 Prototype code left in the tree (all default off)
+
+| knob | where | default | effect when on |
+|---|---|---|---|
+| `--param restartStall=S` | `opt::Params`, `opt::improve` (epoch counter, `restartCheck`) | 0 (off) | restart every worker on N after S s without ≥ 0.05 % progress |
+| `--param restartMode=0\|1` | same | 0 | restart start: next phase-1 strips / re-append (0), fresh BLF of N sets (1) |
+| `--param appendStart=K` | `opt::improve` start selection | 0 | the last K workers start N = n0 + 1 from the incumbent + appended set |
+| `--variants V` | `main.cpp` → `runPortfolio`; `place::variantConfig` seeds k ≥ 16 | 16 | phase-1 portfolio of V variants |
+
+With defaults the outputs are byte-identical to HEAD (§14.1). They can be kept as tuning knobs or
+reverted (`git checkout -- solver/src/opt solver/src/main.cpp solver/src/place/portfolio.cpp`)
+before submission; nothing depends on them.
+
+### 14.12 E — 1000-file A/B result (2026-12-12): **don't switch**
+
+`bench.py --all --jobs 4 -- --threads 4 --time 20`, run one after the other:
+`abE0` (defaults, `runs/20261212-192544_abE0`) vs `abE1` (`--variants 32 --param startSort=1`,
+`runs/20261212-204048_abE1`). Both 100 % valid, 0 timeouts.
+
+| | total WA | sets | files better / worse / same | median phase 1 |
+|---|---|---|---|---|
+| abE0 | 1.92292e9 | 18 261 | — | 3.15 s |
+| abE1 | 1.91961e9 (−3.31e6, −0.17 %) | 18 265 (+4) | 60 / 56 / 884 | 4.36 s |
+
+The gain is +4 sets out of 116 files that changed n in either direction, i.e. run-to-run churn
+(§13.2: about 5 of 50 files flip between identical runs; scaled to 1000 files the WA spread of
+default runs is several 1e6). It is not distinguishable from noise and costs 1.2 s of phase 1,
+so the defaults stay `--variants 16`, `startSort=0`. The prototype flags stay available (off).

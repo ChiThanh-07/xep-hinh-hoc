@@ -69,8 +69,9 @@ BlfConfig variantConfig(int k, uint64_t seed) {
         {Mbr4, kOrderArea, true, 0},  {In4, kOrderArea, true, 0},
     };
     BlfConfig c = base[((k % 16) + 16) % 8];
-    if (k % 16 == 7 || k % 16 >= 8) {
-        c.seed = mix64(seed * 0x100000001B3ULL + static_cast<uint64_t>(k % 16) + 1);
+    if (k % 16 == 7 || k % 16 >= 8 || k >= 16) {
+        // k >= 16 (study prototype --variants, ALGO §14): perturbed copies of 0..7 with their own seed
+        c.seed = mix64(seed * 0x100000001B3ULL + static_cast<uint64_t>(k >= 16 ? k : k % 16) + 1);
         if (c.seed == 0) c.seed = 1;
     }
     return c;

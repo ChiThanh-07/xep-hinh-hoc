@@ -301,3 +301,178 @@ Tiling never beats joint packing: equal on 4 files, worse on 8 (by up to 3 sets)
 | `gls_proto.py`, `run_gls_batch.py` → `gls_*.json`, `gls_*.log`, `gls_batch.out`; `gls_summary.py` → `gls_summary.md` | §6 |
 | `tiling_test.py` → `tiling.md` | §7 |
 | `try1.py`, `plot_set.py`, `plot_layout.py` | one-off run / plotting helpers |
+| `imp_logs.py` | §9: parse a bench run's solver logs into phase-2 timelines (progress, gains, final excess) |
+| `imp_compare.py` | §9: compare bench runs by total WA, sets, gained files and final excess |
+| `imp_pairs.py` → `imp_pairs.csv`, `imp_pairs.out` | §9.2: pair-block density per piece type (all 1000 files) |
+| `imp_blocks.py` → `imp_blocks_sample50.{csv,out}`, `imp_blocks_pert_sample50.{csv,out}` | §9.3: Python BLF with pair blocks / perturbed orders at N = n0 + 1 |
+
+
+## 9. Improvement study (ALGO §14), 2026-12-12
+
+Tuning sample = `bench.py --sample 50 --sample-seed 11 --jobs 4 -- --threads 4 --time 20` (ALGO
+§13.2). Binaries: `runs/bin/s14base` (HEAD), `runs/bin/s14proto` (+ `restartStall`, `restartMode`,
+`appendStart` params, default off), `runs/bin/s14proto2` (+ `--variants V`, default 16). With
+default flags both prototypes write byte-identical outputs to `s14base` (`--threads 1 --iters 3000
+--seed 3` on set_000987 and `--iters 400 --seed 7` on set_000119, `cmp`). WA = L·W − n·A_set per
+file; all deltas below are computed from `results.csv` with `imp_compare.py`. "excess" = best strip
+length reached for the first unsolved N / 6000 − 1, mean over files (from the logs). The Python
+prototypes ran concurrently with some bench runs (one core of sixteen).
+
+### 9.1 Where the WA is (`runs/20261208-221345_full1000`, 60 s, 4 threads; `imp_logs.py`)
+
+Quartiles of A_set, 250 files each:
+
+| A_set quartile | sum WA | mean n | mean util | phase-2 sets (WA) | median next0 excess | median final excess | median idle at end | gains after 30 s / 45 s |
+|---|---|---|---|---|---|---|---|---|
+| 201 518–304 035 | 4.23e8 | 29.2 | 0.812 | 154 (3.92e7) | 2.03 % | 2.16 % | 42.9 s | 9 / 2 |
+| 304 305–420 034 | 4.56e8 | 20.0 | 0.797 | 141 (5.08e7) | 2.54 % | 2.91 % | 37.8 s | 8 / 2 |
+| 420 066–568 967 | 4.71e8 | 14.7 | 0.791 | 129 (6.27e7) | 3.52 % | 4.32 % | 37.9 s | 15 / 3 |
+| 569 496–1 350 210 | 5.21e8 | 9.6 | 0.768 | 79 (6.04e7) | 5.34 % | 5.52 % | 32.5 s | 14 / 7 |
+
+* One set is worth A_set of WA: 253 k / 363 k / 488 k / 746 k mean per quartile, so a set on a
+  top-quartile file is worth 3× a set on a bottom-quartile file. Total WA 1.871e9; +1 set on every
+  file would be −4.63e8.
+* "idle at end" = run end − last progress event (≥ 0.05 % length improvement) for the unsolved N:
+  median 38.2 s, mean 34.6 s of ~57 s; 77 % of files idle > 20 s, 62 % > 30 s.
+* Gains (published N) per 5 s window, count (WA): 0–5 s 222 (9.48e7), 5–10 110 (4.25e7), 10–15 54
+  (2.04e7), 15–20 29 (1.31e7), 20–25 20 (9.27e6), 25–30 22 (1.04e7), 30–35 15 (7.47e6), 35–40 11
+  (4.80e6), 40–45 6 (2.68e6), 45–50 7 (3.71e6), 50–55 4 (2.16e6), 55–57.5 3 (1.77e6).
+* Plateau before a gain (time since the previous progress event of that N, ignoring the last
+  second): > 5 s for 120 of 503 gains, > 10 s for 64, > 20 s for 24.
+* Gains by start: 344 from a phase-1 strip of n0 + 1, 159 from an appended set.
+* Gains by phase-1 next0 excess (shortest phase-1 strip of n0 + 1): < 1 %: 150/174 files, 1–2 %:
+  115/169, 2–3 %: 97/176, 3–5 %: 76/241, 5–10 %: 27/204 (mean A_set 592 k), > 10 %: 3/36 (mean
+  A_set 800 k).
+
+### 9.2 Candidate A — pair-block densities (`imp_pairs.py`, all 1000 files, 11 593 types)
+
+Pieces inflated by 0.5 mm; pair = two copies at r and r + 180° (or r and r) glued at the NFP vertex
+with the smallest pair bounding box; single = best of r ∈ {0°, 90°}; weights = share of the set area.
+
+| measure | single | pair r/r+180 | pair r/r |
+|---|---|---|---|
+| area / AABB, weighted mean | 0.700 | 0.718 | 0.678 |
+| area / convex hull, weighted mean | 0.877 | 0.849 | 0.792 |
+
+* Types with q ≥ 2: 71.8 % (every file has some); with N sets every type has ≥ N copies anyway.
+* Near-rectangular (area / AABB ≥ 0.95): 2 639 types but only 4.5 % of the set area (narrow strips).
+* AABB gain of the 180° pair ≥ 0.05: 18.7 % of set area; ≥ 0.08: 10.5 % (median file 7.3 %, 171
+  files 0 %); ≥ 0.10: 8.1 %; ≥ 0.15: 0.3 %. In convex-hull terms the pair is less compact than the
+  single piece for 83 % of types: pairing removes bounding-box waste that BLF already fills with other
+  pieces.
+
+### 9.3 Candidate A — Python BLF at N = n0 + 1 (`imp_blocks.py`, the 50 tuning files)
+
+in4, area order, criterion right; N = n0 + 1 of `s14_base20a`; strip excess = length / 6000 − 1.
+`sel0.08` pairs only the types with an AABB gain ≥ 0.08; `sel0.08p` orders by single-piece area;
+`all` pairs every type (task-3 configuration); `pert1..3` = no blocks, area order perturbed like
+C++ variants 7–15 (neighbouring swaps, p = 0.15), the control. All 150 block layouts valid.
+
+| configuration | mean excess | better / worse than base (of 50) |
+|---|---|---|
+| base | 4.66 % | — |
+| sel0.08 | 5.59 % | 10 / 29 |
+| sel0.08p | 5.57 % | 8 / 31 |
+| all | 8.61 % | 6 / 44 |
+| pert1 / pert2 / pert3 | 4.71 / 4.42 / 4.68 % | 23/22, 16/7, 2/4 |
+
+Value as an extra portfolio member (best-of per file, mean excess; A_set-weighted in brackets):
+
+| portfolio | best-of excess |
+|---|---|
+| base | 4.66 % (5.34 %) |
+| base + all | 4.28 % (4.78 %) |
+| base + sel0.08 | 4.40 % (5.14 %) |
+| base + pert1 | 4.11 % (4.71 %) |
+| base + pert2 | 4.31 % (4.81 %) |
+| base + sel0.08, sel0.08p, all | 4.00 % (4.56 %) |
+| base + pert1, pert2, pert3 | 3.97 % (4.52 %) |
+
+Blocks make a single BLF run worse, and as extra portfolio members they are worth what any random
+order perturbation is worth. The C++ best-of-16 next0 on the same files is 3.70 %.
+
+### 9.4 Candidates B and C — 20 s runs on the tuning sample
+
+| run | change | total WA | ΔWA vs base20a | sets | gained | excess |
+|---|---|---|---|---|---|---|
+| `20261212-165327_s14_base20a` | defaults | 9.7491e7 | 0 | 939 | 17 | 3.61 % |
+| `20261212-171930_s14_base20b` | defaults (repeat) | 9.8001e7 | +5.09e5 | 937 | 17 | 3.59 % |
+| `20261208-195152_t5_share` | defaults (ALGO T5) | 9.7700e7 | +2.09e5 | 938 | 17 | 3.61 % |
+| `20261208-201241_t5b_repeat` | defaults (T5b) | 9.7712e7 | +2.21e5 | 938 | 17 | 3.76 % |
+| `20261212-170006_s14_startsort` | `startSort=1` (workers start from the 4 shortest n0+1 strips) | 9.7585e7 | +9.3e4 | 938 | 18 | 3.79 % |
+| `20261212-170359_s14_rs5m0` | `restartStall=5 restartMode=0` (71 restarts) | 9.8215e7 | +7.24e5 | 936 | 16 | 3.67 % |
+| `20261212-170752_s14_rs5m1` | `restartStall=5 restartMode=1` (70 restarts) | 9.7879e7 | +3.88e5 | 937 | 16 | 3.59 % |
+| `20261208-200841_t9_append` | `appendBack=600` (ALGO T9) | 9.8942e7 | +1.45e6 | 935 | 15 | 3.34 % |
+| `20261212-171144_s14_ins` | `appendBack=100000` (new set BLF from x = 0 into the holes) | 9.7921e7 | +4.30e5 | 937 | 17 | 3.71 % |
+| `20261212-171537_s14_ins_as2` | `appendBack=100000 appendStart=2` (2 of 4 workers start n0+1 that way) | 9.7733e7 | +2.41e5 | 937 | 16 | 3.46 % |
+
+Five runs with default flags (with base20c, §9.7) span 936–939 sets and 9.749e7–9.855e7 WA. Every variant lies
+inside that band or above it (T9); none beats the best default run (only E does, §9.7). Start of the appended layout
+for N > n0 + 1 (first progress line of that N, 18 common (file, N)): append at the end 7.25 %
+excess, insertion from x = 0 7.21 %; best reached 4.29 % vs 4.54 %.
+
+### 9.5 Candidate B at the production budget (60 s, tuning sample)
+
+| run | change | total WA | sets | gained | excess |
+|---|---|---|---|---|---|
+| `20261208-202028_stall60` | defaults | 9.4741e7 | 945 | 22 | 3.67 % |
+| `20261208-221345_full1000` (same 50 files) | defaults | 9.5491e7 | 942 | 21 | 3.59 % |
+| `20261212-175238_s14_rs15_t60` | `restartStall=15 restartMode=0` | 9.4958e7 | 943 | 21 | 3.73 % |
+
+91 restarts, on all 50 files. 2 of the 24 gains came after a restart of the same N (set_000463
+N = 11 at 26.8 s, after a restart at 19.6 s; set_000669 N = 8 at 55.6 s, restart at 35.1 s).
+Per-file differences against both references: +1 on set_000463 (A_set 674 k, 11 vs 10 / 10), −1 on
+set_000609 (23 / 23 → 22); the rest (573, 665, 756, 799, 875) also differ between the two
+references.
+
+### 9.6 Candidate D — `--time 100` (`imp_time.py`)
+
+| run | files | sets | total WA | sets published after 57.5 s | max wall |
+|---|---|---|---|---|---|
+| `20261212-172328_s14_t100` | tuning 50 | 946 | 9.4998e7 | 2 (set_000609 N = 23 at 62.4 s, set_000644 N = 36 at 57.6 s), WA −5.26e5 | 97.63 s |
+| 60 s references (stall60 / full1000) | tuning 50 | 945 / 942 | 9.4741e7 / 9.5491e7 | — | 57.7 s |
+| `20261212-174442_s14_weak_t100` | weak 10 | 103 | 2.4695e7 | 0 | 97.60 s |
+| `20261212-174936_s14_weak_t60` | weak 10 | 104 | 2.4144e7 | — | 57.62 s |
+| full1000 (same 10 files) | weak 10 | 102 | 2.5286e7 | — | 57.6 s |
+
+Within the 100 s run, the excess of the next N (n at 57.5 s + 1) fell from 3.56 % at 57.5 s to
+3.27 % at 97.5 s (21 of 50 files still improving by ≥ 0.05 %); weak ten 4.11 % (60 s run) vs
+3.34 % (100 s run). full1000 for comparison: 25 sets published in 37.5–57.5 s (WA −1.26e7 over
+1000 files).
+
+### 9.7 E — larger phase-1 portfolio (`--variants 32`, 20 s, tuning sample)
+
+Variants 16–31 are perturbed copies of 0–7 with their own seeds (`runs/bin/s14proto2`).
+
+| run | change | total WA | sets | Σ n0 | next0 excess | phase 1 median / max |
+|---|---|---|---|---|---|---|
+| `20261212-165327_s14_base20a` | defaults (16 variants) | 9.7491e7 | 939 | 919 | 3.70 % | 2.4 / 7.5 s |
+| `20261212-180520_s14_v32` | `--variants 32` | 9.8774e7 | 935 | 921 | 3.67 % | 3.8 / 12.0 s (cap) |
+| `20261212-180912_s14_v32s` | `--variants 32 --param startSort=1` | 9.7082e7 | 939 | 921 | 3.67 % | — |
+| `20261212-181317_s14_v32s_b` | `--variants 32 --param startSort=1` (repeat) | 9.7089e7 | 939 | 921 | 3.67 % | — |
+| `20261212-181710_s14_base20c` | defaults (repeat) | 9.8553e7 | 936 | 919 | 3.70 % | — |
+
+n0 rose on 2 files (set_000541 29 → 30, set_000551 21 → 22), both of which phase 2 reaches from 16
+variants anyway; next0 moved by 0.03 pp. Five default 20 s runs (base20a/b/c, T5, T5b) span
+9.749e7–9.855e7 (mean 9.789e7, 936–939 sets); both `v32s` runs are below all of them (9.708e7).
+
+Start diversity on single files (n per run; "default" = the 8 runs with default flags at 20, 60 and
+100 s: base20a/b/c, T5, T5b, stall60, full1000, s14_t100):
+
+| file (A_set) | default runs | runs that start some workers elsewhere |
+|---|---|---|
+| set_000463 (674 k) | 10 in all 8 (also at 100 s) | 11 in startsort, rs5m1, ins_as2, rs15_t60, v32s, v32s_b; 10 in rs5m0, ins, v32 |
+| set_000194 (238 k) | 29 in 7 of 8 (30 at 100 s) | 30 in ins_as2, v32s, v32s_b; 29 in the others |
+
+### 9.8 E — confirmation runs (fresh samples, 60 s)
+
+| run | sample | change | sets | total WA | ΔWA |
+|---|---|---|---|---|---|
+| `20261212-182140_s14_s12_base20` | `--sample-seed 12`, 20 s | defaults | 964 | 9.4402e7 | — |
+| `20261212-182532_s14_s12_v32s` | `--sample-seed 12`, 20 s | `--variants 32 --param startSort=1` | 964 | 9.4282e7 | −1.20e5 |
+| `20261212-184210_s14_s13_base20` | `--sample-seed 13`, 20 s | defaults | 925 | 9.7088e7 | — |
+| `20261212-184602_s14_s13_v32s` | `--sample-seed 13`, 20 s | `--variants 32 --param startSort=1` | 925 | 9.6979e7 | −1.10e5 |
+| `20261212-182925_s14_v32s_t60` | tuning, 60 s | `--variants 32 --param startSort=1` | 945 | 9.4387e7 | −3.54e5 vs stall60, −1.10e6 vs full1000 |
+
+set_000463 = 11 and set_000194 = 30 again in the 60 s run. Seed 12: 2 files better / 2 worse;
+seed 13: 1 / 1.
