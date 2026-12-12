@@ -48,11 +48,23 @@ python tools/viz.py <input.json> <output.json> -o out.svg  # draw a layout
 
 The training data goes in `data/raw/train/` (not in the repo).
 
+## Test bench UI
+
+```sh
+python tools/ui/server.py --open      # http://127.0.0.1:8765
+```
+
+Drop input files (or a whole folder), pick the time per file and how many run in parallel, then
+watch the pipeline, each solver process (Phase 1 / Phase 2, n0 → n) and the event log live. Every
+output is checked with `tools/checker.py`; open a row to see the layout next to its input and output
+JSON. Runs are stored in `runs/ui/`. Spec: `docs/UI.md`; design tokens: `design/DESIGN.md`.
+
 ## Documentation
 
 - [docs/SPEC.md](docs/SPEC.md) — problem and architecture (Vietnamese)
 - [docs/ALGO.md](docs/ALGO.md) — algorithm: safe offset for the gap, NFP bottom-left-fill portfolio, strip-shrink + guided local search
 - [docs/results.md](docs/results.md) — benchmark on 1000 files
+- [docs/UI.md](docs/UI.md) — test bench UI: runner, API, page design
 - [filemap.md](filemap.md) — file index
 
 ## Third-party code and AI use

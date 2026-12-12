@@ -41,6 +41,11 @@
 - `tools/bench.py` — run the solver over many files (parallel, timeout), validate with checker, CSV + summary in `runs/<ts>_<label>/`, `--compare` against an earlier run
 - `tools/viz.py` — layout → SVG (y flipped, colour per set, violations in red), `--html` demo page
 - `tools/tests/test_bench_viz.py` — tests for bench/viz (fake solver, timeout, compare)
+- `docs/UI.md` — test bench UI spec: runner, API, page design
+- `tools/ui/server.py` — test bench UI backend: stdlib HTTP server, job store in `runs/ui/`, solver runner with live stderr parse, JSON API, static page
+- `tools/ui/static/` — test bench page (index.html, app.css tokens from design/DESIGN.md, app.js)
+- `tools/ui/static/fonts/` — optional local Geist woff2 files
+- `tools/tests/test_ui_server.py` — tests for the UI server (fake solver: live fields, cancel, timeout, upload sanitizing, 413, restart, path traversal)
 - `tools/tests/fixtures/` — statement example input and n=1 / n=2 outputs
 - `tools/tests/` — pytest tests (`test_checker.py`, `test_placeholder.py`)
 - `research/` — task 3 Python prototypes (BLF, NFP, GLS PoC), C++ collision micro-bench; raw numbers in `research/results.md`. Not part of the solver.

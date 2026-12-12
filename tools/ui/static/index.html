@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric Nesting · Test Bench</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <span class="brand-title">Fabric Nesting</span>
+      <span class="brand-sub">Test Bench</span>
+    </div>
+    <div class="header-right">
+      <div class="solver-status" id="solver-status" aria-live="polite">
+        <span class="status-text text-secondary" id="solver-status-text">Checking Solver…</span>
+        <span class="helper" id="solver-status-help" hidden>Build it with scripts/build.ps1, then reload.</span>
+      </div>
+      <div class="field field-inline">
+        <label for="runs-select" class="field-label">Previous Runs</label>
+        <select id="runs-select" class="input input-small">
+          <option value="">No Run Selected</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="banner" id="banner" role="alert" hidden>
+  <span class="banner-icon" aria-hidden="true">✕</span>
+  <span>Lost connection to the server. Check that tools/ui/server.py is running, then reload.</span>
+</div>
+
+<main class="container" id="main">
+
+  <!-- 2. Upload card -->
+  <section class="card" id="upload-card" aria-labelledby="upload-title">
+    <h1 class="card-title" id="upload-title">New Run</h1>
+
+    <div class="dropzone" id="dropzone">
+      <svg class="dropzone-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+        <path d="M12 16V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p class="dropzone-text">Drop .json files or a folder here</p>
+      <div class="button-row">
+        <button type="button" class="btn btn-secondary" id="choose-files">Choose Files</button>
+        <button type="button" class="btn btn-secondary" id="choose-folder">Choose Folder</button>
+      </div>
+      <input type="file" id="file-input" accept=".json,application/json" multiple hidden>
+      <input type="file" id="folder-input" webkitdirectory multiple hidden>
+    </div>
+
+    <div class="file-summary" id="file-summary" hidden>
+      <span class="mono" id="file-summary-text"></span>
+      <button type="button" class="btn btn-tertiary btn-small" id="clear-files">Clear Files</button>
+    </div>
+
+    <div class="settings-row">
+      <fieldset class="field segmented-field">
+        <legend class="field-label">Time per File</legend>
+        <div class="segmented" id="time-segmented">
+          <label><input type="radio" name="time" value="5"><span>5 s</span></label>
+          <label><input type="radio" name="time" value="15" checked><span>15 s</span></label>
+          <label><input type="radio" name="time" value="30"><span>30 s</span></label>
+          <label><input type="radio" name="time" value="58"><span>58 s</span></label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="jobs-input" class="field-label">Parallel Files</label>
+        <input type="number" id="jobs-input" class="input input-number mono" min="1" step="1" value="4" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label for="threads-input" class="field-label">Threads per File</label>
+        <input type="number" id="threads-input" class="input input-number mono" min="1" step="1" value="4" inputmode="numeric">
+      </div>
+    </div>
+    <p class="helper" id="estimate-text">Add files to estimate the run time.</p>
+
+    <div class="run-row">
+      <button type="button" class="btn btn-primary" id="run-button" disabled>Run Solver</button>
+      <span class="upload-status mono" id="upload-status" aria-live="polite"></span>
+    </div>
+    <p class="error-text" id="upload-error" role="alert" hidden></p>
+    <ul class="rejected-list" id="upload-rejected" hidden></ul>
+  </section>
+
+  <!-- Job view: 3–6 -->
+  <div id="job-view" hidden>
+
+    <!-- 3. Progress -->
+    <section class="card progress-card" aria-labelledby="progress-label">
+      <div class="progress-head">
+        <div class="progress-titles">
+          <h1 class="progress-label" id="progress-label" aria-live="polite"></h1>
+          <p class="helper mono" id="progress-job-id"></p>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn-secondary" id="stop-run" hidden>Stop Run</button>
+          <button type="button" class="btn btn-secondary" id="new-run" hidden>New Run</button>
+        </div>
+      </div>
+      <div class="progress-track" role="progressbar" id="progress-bar" aria-labelledby="progress-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      <p class="error-text" id="job-error" role="alert" hidden></p>
+      <details class="rejected-details" id="job-rejected" hidden>
+        <summary id="job-rejected-summary"></summary>
+        <ul class="rejected-list" id="job-rejected-list"></ul>
+      </details>
+    </section>
+
+    <!-- 4. Stat tiles -->
+    <section class="stats" aria-label="Summary">
+      <div class="tile"><p class="tile-label">Valid</p><p class="tile-value" id="stat-valid">—</p><p class="tile-note" id="stat-valid-note" hidden></p></div>
+      <div class="tile"><p class="tile-label">Total Sets</p><p class="tile-value" id="stat-total">—</p></div>
+      <div class="tile"><p class="tile-label">Mean Sets</p><p class="tile-value" id="stat-mean">—</p></div>
+      <div class="tile"><p class="tile-label">Mean Fabric Use</p><p class="tile-value" id="stat-util">—</p></div>
+      <div class="tile"><p class="tile-label">Sets / Upper Bound</p><p class="tile-value" id="stat-ratio">—</p></div>
+      <div class="tile"><p class="tile-label">Mean Time</p><p class="tile-value" id="stat-time">—</p></div>
+    </section>
+
+    <!-- 5. System panel -->
+    <section class="card" aria-labelledby="system-title">
+      <h2 class="card-title" id="system-title">System</h2>
+
+      <ol class="pipeline" aria-label="Pipeline">
+        <li class="stage" id="stage-uploaded"><span class="stage-name">Uploaded</span><span class="stage-count" id="pipe-uploaded">0</span><span class="stage-note text-secondary" id="pipe-rejected" hidden></span></li>
+        <li class="stage-arrow" aria-hidden="true">→</li>
+        <li class="stage" id="stage-queue"><span class="stage-name">Queue</span><span class="stage-count" id="pipe-queued">0</span></li>
+        <li class="stage-arrow" aria-hidden="true">→</li>
+        <li class="stage" id="stage-solver"><span class="stage-name">Solver</span><span class="stage-count" id="pipe-solving">0</span><span class="stage-note text-blue" id="pipe-solving-note" hidden>Running</span></li>
+        <li class="stage-arrow" aria-hidden="true">→</li>
+        <li class="stage" id="stage-checker"><span class="stage-name">Checker</span><span class="stage-count" id="pipe-checking">0</span></li>
+        <li class="stage-arrow" aria-hidden="true">→</li>
+        <li class="stage" id="stage-done"><span class="stage-name">Done</span><span class="stage-count" id="pipe-done">0</span>
+          <span class="stage-split">
+            <span class="text-green"><span class="icon-green" aria-hidden="true">✓</span> <span id="pipe-valid">0</span> valid</span>
+            <span class="text-red"><span class="icon-red" aria-hidden="true">✕</span> <span id="pipe-bad">0</span> invalid</span>
+            <span class="text-secondary" id="pipe-cancelled-wrap" hidden><span id="pipe-cancelled">0</span> cancelled</span>
+          </span>
+        </li>
+      </ol>
+
+      <h3 class="sub-title">Workers</h3>
+      <div class="workers" id="workers"></div>
+
+      <h3 class="sub-title">Events</h3>
+      <div class="events-box">
+        <ul class="events" id="events" aria-label="Events"></ul>
+        <p class="helper events-empty" id="events-empty">No events yet.</p>
+      </div>
+    </section>
+
+    <!-- 6. Results -->
+    <section class="card" aria-labelledby="results-title">
+      <h2 class="card-title" id="results-title">Results</h2>
+      <div class="results-toolbar">
+        <div class="tabs" role="tablist" aria-label="Filter Results" id="result-tabs">
+          <button type="button" role="tab" class="tab" data-filter="all" aria-selected="true" aria-controls="results-scroll" id="tab-all">All (0)</button>
+          <button type="button" role="tab" class="tab" data-filter="invalid" aria-selected="false" aria-controls="results-scroll" id="tab-invalid" tabindex="-1">Invalid (0)</button>
+          <button type="button" role="tab" class="tab" data-filter="running" aria-selected="false" aria-controls="results-scroll" id="tab-running" tabindex="-1">Running (0)</button>
+        </div>
+        <div class="toolbar-right">
+          <label for="search-input" class="sr-only">Search Files</label>
+          <input type="search" id="search-input" class="input input-small mono" placeholder="set_0002" autocomplete="off" spellcheck="false">
+          <a class="btn btn-secondary btn-small" id="download-results" role="button" aria-disabled="true">Download Results</a>
+        </div>
+      </div>
+      <div class="table-scroll" id="results-scroll" role="tabpanel" aria-labelledby="tab-all" tabindex="0">
+        <table class="results-table" id="results-table">
+          <thead>
+            <tr>
+              <th scope="col" data-key="file" aria-sort="ascending"><button type="button" class="sort-btn">File <span class="sort-ind" aria-hidden="true">▲</span></button></th>
+              <th scope="col" data-key="n" class="num"><button type="button" class="sort-btn">Sets (n) <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="n0" class="num"><button type="button" class="sort-btn">Phase 1 (n0) <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="ub_gap" class="num"><button type="button" class="sort-btn">Upper Bound <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="n_over_ub_gap" class="num"><button type="button" class="sort-btn">n / Bound <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="utilization" class="num"><button type="button" class="sort-btn">Fabric Use <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="WA" class="num"><button type="button" class="sort-btn">WA (m²) <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="time_s" class="num"><button type="button" class="sort-btn">Time <span class="sort-ind" aria-hidden="true"></span></button></th>
+              <th scope="col" data-key="status"><button type="button" class="sort-btn">Status <span class="sort-ind" aria-hidden="true"></span></button></th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+        <p class="helper table-empty" id="table-empty" hidden>No files match this filter.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- 7. Layout dialog -->
+<dialog class="dialog" id="layout-dialog" aria-labelledby="layout-title">
+  <div class="dialog-head">
+    <div class="dialog-titles">
+      <h2 class="dialog-title" id="layout-title"></h2>
+      <p class="dialog-meta mono" id="layout-meta"></p>
+      <details class="error-disclosure" id="layout-errors" hidden>
+        <summary class="error-summary" id="layout-errors-summary"></summary>
+        <ol class="error-list mono" id="layout-errors-list"></ol>
+      </details>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary btn-small" id="layout-prev">Previous File</button>
+      <button type="button" class="btn btn-secondary btn-small" id="layout-next">Next File</button>
+      <button type="button" class="btn btn-secondary btn-small" id="layout-fit">Fit to View</button>
+      <button type="button" class="btn btn-tertiary btn-small" id="layout-rotate" aria-pressed="false">Rotate View</button>
+      <button type="button" class="btn btn-secondary btn-small" id="layout-log">View Log</button>
+      <button type="button" class="btn btn-tertiary btn-small btn-icon" id="layout-close" aria-label="Close Dialog"><span aria-hidden="true">×</span></button>
+    </div>
+  </div>
+  <div class="layout-body" id="layout-body" data-pane="input">
+    <section class="json-pane" id="pane-input" aria-labelledby="pane-input-title">
+      <div class="pane-head">
+        <div class="pane-titles">
+          <h3 class="pane-title" id="pane-input-title">Input</h3>
+          <p class="pane-sub" id="pane-input-sub"></p>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn-secondary btn-small" id="copy-input">Copy JSON</button>
+          <button type="button" class="btn btn-secondary btn-small" id="download-input">Download JSON</button>
+        </div>
+      </div>
+      <div class="json-scroll" id="json-input" tabindex="0" role="region" aria-label="Input JSON"></div>
+    </section>
+
+    <section class="sheet-pane" aria-label="Layout">
+      <div class="sheet-wrap" id="sheet-wrap">
+        <svg class="sheet-svg" id="sheet-svg" role="img" aria-labelledby="sheet-svg-title" xmlns="http://www.w3.org/2000/svg">
+          <title id="sheet-svg-title">Layout</title>
+        </svg>
+        <div class="tooltip mono" id="sheet-tooltip" role="tooltip" hidden></div>
+        <p class="sheet-message" id="sheet-message" hidden></p>
+      </div>
+      <div class="sheet-errors" id="sheet-errors" hidden>
+        <p class="error-title" id="sheet-errors-title"></p>
+        <ol class="error-list mono" id="sheet-errors-list"></ol>
+      </div>
+    </section>
+
+    <div class="pane-tabs tabs" role="tablist" aria-label="JSON Panes" id="pane-tabs">
+      <button type="button" role="tab" class="tab" id="pane-tab-input" data-pane="input" aria-controls="pane-input" aria-selected="true">Input</button>
+      <button type="button" role="tab" class="tab" id="pane-tab-output" data-pane="output" aria-controls="pane-output" aria-selected="false" tabindex="-1">Output</button>
+    </div>
+
+    <section class="json-pane" id="pane-output" aria-labelledby="pane-output-title">
+      <div class="pane-head">
+        <div class="pane-titles">
+          <h3 class="pane-title" id="pane-output-title">Output</h3>
+          <p class="pane-sub" id="pane-output-sub"></p>
+        </div>
+        <div class="button-row">
+          <button type="button" class="btn btn-secondary btn-small" id="copy-output">Copy JSON</button>
+          <button type="button" class="btn btn-secondary btn-small" id="download-output">Download JSON</button>
+        </div>
+      </div>
+      <div class="json-scroll" id="json-output" tabindex="0" role="region" aria-label="Output JSON"></div>
+    </section>
+  </div>
+  <p class="sr-only" id="layout-live" aria-live="polite"></p>
+</dialog>
+
+<!-- 8. Log dialog -->
+<dialog class="dialog" id="log-dialog" aria-labelledby="log-title">
+  <div class="dialog-head">
+    <div class="dialog-titles">
+      <h2 class="dialog-title" id="log-title"></h2>
+      <p class="dialog-meta" id="log-meta"></p>
+    </div>
+    <div class="dialog-actions">
+      <span class="helper" id="log-copy-status" aria-live="polite"></span>
+      <button type="button" class="btn btn-secondary btn-small" id="log-copy">Copy Log</button>
+      <button type="button" class="btn btn-tertiary btn-small btn-icon" id="log-close" aria-label="Close Dialog"><span aria-hidden="true">×</span></button>
+    </div>
+  </div>
+  <pre class="log-text mono" id="log-text" tabindex="0"></pre>
+</dialog>
+</body>
+</html>
