@@ -26,11 +26,17 @@ target_include_directories(clipper2 SYSTEM PUBLIC ${TP}/Clipper2/include)
 add_library(nlohmann_json INTERFACE)
 target_include_directories(nlohmann_json SYSTEM INTERFACE ${TP}/nlohmann_json)
 
-# Full -static / static winpthread fails with the CLion MinGW 15.2 toolchain
-# (libwinpthread.a references the unresolved __intrinsic_setjmpex), so winpthread
-# stays dynamic and its DLL is copied next to the binaries.
-set(STATIC_RT -static-libstdc++ -static-libgcc)
-get_filename_component(MINGW_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
+find_package(Threads REQUIRED)
+
+if(WIN32)
+  # Full -static / static winpthread fails with the CLion MinGW 15.2 toolchain
+  # (libwinpthread.a references the unresolved __intrinsic_setjmpex), so winpthread
+  # stays dynamic and its DLL is copied next to the binaries.
+  set(STATIC_RT -static-libstdc++ -static-libgcc)
+  get_filename_component(MINGW_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
+else()
+  set(STATIC_RT "")
+endif()
 
 # Geometry core, collision, validator, problem I/O (task 4), NFP-BLF phase 1 (task 5),
 # strip-shrink + GLS phase 2 (task 7);
@@ -53,7 +59,7 @@ add_library(nestcore STATIC
 target_include_directories(nestcore PUBLIC solver/src)
 target_compile_definitions(nestcore PUBLIC _USE_MATH_DEFINES)
 target_compile_options(nestcore PRIVATE -Wall -Wextra)
-target_link_libraries(nestcore PUBLIC nlohmann_json clipper2)
+target_link_libraries(nestcore PUBLIC nlohmann_json clipper2 Threads::Threads)
 
 add_executable(nest solver/src/main.cpp)
 target_compile_options(nest PRIVATE -Wall -Wextra)
@@ -66,5 +72,7 @@ target_compile_options(nest_tests PRIVATE -Wall -Wextra)
 target_link_libraries(nest_tests PRIVATE nestcore)
 target_link_options(nest_tests PRIVATE ${STATIC_RT})
 
-add_custom_command(TARGET nest POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MINGW_BIN}/libwinpthread-1.dll ${CMAKE_SOURCE_DIR}/build/)
+if(WIN32 AND EXISTS "${MINGW_BIN}/libwinpthread-1.dll")
+  add_custom_command(TARGET nest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MINGW_BIN}/libwinpthread-1.dll ${CMAKE_SOURCE_DIR}/build/)
+endif()
