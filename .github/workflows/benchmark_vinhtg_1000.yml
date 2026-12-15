@@ -1,0 +1,132 @@
+name: Benchmark 1000 VinhTg Tests (dpvinh, <= 120s, 20 Machines Parallel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Gioi han thoi gian moi test (--time, khuyen nghi 100 de an toan <= 120s)"
+        type: string
+        default: "100"
+      seed:
+        description: "Seed ngau nhien"
+        type: string
+        default: "1"
+      threads:
+        description: "So luong CPU cho moi may (ubuntu-latest co 4 vCPU)"
+        type: string
+        default: "4"
+      limit:
+        description: "Gioi han tong so test (de trong = chay du 1000 test; nhap 20 de test nhanh)"
+        type: string
+        default: ""
+
+jobs:
+  benchmark-shard:
+    name: "VinhTg Shard ${{ matrix.shard }} / 20"
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch 1000 VinhTg tests (sparse checkout from IT-Hackathon-2026)
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/ChiThanh-07/IT-Hackathon-2026.git _vinhtg_repo
+          cd _vinhtg_repo
+          git sparse-checkout set bench_vinhtg_test/train
+          cd ..
+          ls _vinhtg_repo/bench_vinhtg_test/train/lt_*.json | wc -l
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "tools/requirements.txt"
+
+      - name: Install Python dependencies and build C++17 nest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tools/requirements.txt
+          cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/cmake -j4
+          ls -lh build/nest
+
+      - name: Run VinhTg benchmark shard ${{ matrix.shard }} / 20
+        run: |
+          mkdir -p results
+          EXTRA_ARGS=""
+          if [ -n "${{ inputs.limit }}" ]; then
+            EXTRA_ARGS="--limit ${{ inputs.limit }}"
+          fi
+          python bench_gha.py \
+            --input-dir "_vinhtg_repo/bench_vinhtg_test/train" \
+            --pattern "lt_*.json" \
+            --suite "vinhtg_1000" \
+            --seconds "${{ inputs.seconds }}" \
+            --seed "${{ inputs.seed }}" \
+            --threads "${{ inputs.threads }}" \
+            --shard-index "${{ matrix.shard }}" \
+            --num-shards 20 \
+            --out "results/shard_${{ matrix.shard }}.csv" \
+            $EXTRA_ARGS
+
+      - name: Upload shard CSV and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dpvinh-vinhtg-shard-${{ matrix.shard }}
+          path: |
+            results/shard_${{ matrix.shard }}.csv
+            results/shard_${{ matrix.shard }}.summary.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  merge-and-summarize:
+    name: "Merge 20 shards and output VinhTg benchmark summary"
+    needs: benchmark-shard
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install checker dependencies
+        run: pip install -r tools/requirements.txt
+
+      - name: Download all 20 shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dpvinh-vinhtg-shard-*
+          path: downloaded_shards
+
+      - name: Merge all shards into final CSV, JSON, and Markdown Summary
+        run: |
+          mkdir -p final_results
+          python bench_gha.py \
+            --merge-glob "downloaded_shards/**/shard_*.csv" \
+            --out final_results/dpvinh_vinhtg_1000_benchmark.csv \
+            --markdown-out final_results/summary.md
+          cat final_results/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload final merged benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: dpvinh-vinhtg-1000-benchmark-final
+          path: |
+            final_results/dpvinh_vinhtg_1000_benchmark.csv
+            final_results/dpvinh_vinhtg_1000_benchmark.summary.json
+            final_results/summary.md
+          retention-days: 90

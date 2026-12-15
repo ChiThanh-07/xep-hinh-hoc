@@ -60,6 +60,7 @@ def run_single_test(
     seconds: int = 110,
     seed: int = 1,
     threads: int = 4,
+    suite: str = "train",
 ) -> dict:
     data = json.loads(inp_path.read_text(encoding="utf-8-sig"))
     u_bound = compute_upper_bound(data)
@@ -99,7 +100,7 @@ def run_single_test(
 
     util_pct = round(float(chk.get("utilization", 0.0)) * 100.0, 3)
     return {
-        "suite": "train",
+        "suite": suite,
         "test": inp_path.name,
         "U": u_bound,
         "n": int(chk.get("n", 0)),
@@ -204,6 +205,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--shard-index", type=int, default=0)
     ap.add_argument("--num-shards", type=int, default=1)
+    ap.add_argument("--input-dir", type=Path, default=TRAIN_DIR)
+    ap.add_argument("--pattern", type=str, default="set_*.json")
+    ap.add_argument("--suite", type=str, default="train")
     ap.add_argument("--out", type=Path, default=ROOT / "results" / "benchmark.csv")
     ap.add_argument("--merge-glob", type=str, default=None)
     ap.add_argument("--markdown-out", type=Path, default=None)
@@ -216,13 +220,13 @@ def main() -> None:
     if not NEST_BIN.is_file():
         raise FileNotFoundError(f"Binary not found: {NEST_BIN}. Build with CMake first.")
 
-    files = sorted(TRAIN_DIR.glob("set_*.json"))
+    files = sorted(args.input_dir.glob(args.pattern))
     if args.limit is not None:
         files = files[: args.limit]
     if args.num_shards > 1:
         files = [p for idx, p in enumerate(files) if idx % args.num_shards == args.shard_index]
     if not files:
-        raise FileNotFoundError(f"No train/set_*.json files for shard {args.shard_index}/{args.num_shards}")
+        raise FileNotFoundError(f"No {args.input_dir}/{args.pattern} files for shard {args.shard_index}/{args.num_shards}")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     print(
@@ -236,7 +240,7 @@ def main() -> None:
         writer.writeheader()
         f.flush()
         for idx, p in enumerate(files, 1):
-            res = run_single_test(p, seconds=args.seconds, seed=args.seed, threads=args.threads)
+            res = run_single_test(p, seconds=args.seconds, seed=args.seed, threads=args.threads, suite=args.suite)
             writer.writerow(res)
             f.flush()
             print(
